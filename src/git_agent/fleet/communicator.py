@@ -191,11 +191,12 @@ class FleetCommunicator:
         target:
             Specific agent name, or None for broadcast.
         """
-        now = datetime.now(UTC).isoformat()
+        now_dt = datetime.now(UTC)
+        now = now_dt.isoformat()
         bottle = Bottle(
             sender=self.agent_name,
             content=content,
-            title=title or f"bottle-{now.strftime('%Y%m%d-%H%M%S')}",
+            title=title or f"bottle-{now_dt.strftime('%Y%m%d-%H%M%S')}",
             timestamp=now,
             stage=stage,
             target=target,

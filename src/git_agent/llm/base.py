@@ -410,3 +410,13 @@ class LLMTimeoutError(LLMError):
 class LLMUnavailableError(LLMError):
     """Raised when the provider is unavailable."""
     pass
+
+
+class ProviderNotFoundError(LLMError):
+    """Raised when a configured provider name is unknown or unusable.
+
+    The provider factory in git_agent.create_provider raises this for an
+    unknown provider name, and for a provider whose optional dependency is
+    not installed.
+    """
+    pass
