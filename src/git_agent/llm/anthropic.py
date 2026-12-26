@@ -15,16 +15,16 @@ import asyncio
 import json
 import logging
 import time
-import urllib.request
 import urllib.error
-from typing import Any, AsyncIterator, Dict, List, Optional
+import urllib.request
+from collections.abc import AsyncIterator
+from typing import Any
 
 from .base import (
     BaseLLMProvider,
     LLMAuthError,
     LLMError,
     LLMRateLimitError,
-    LLMTimeoutError,
     LLMUnavailableError,
     ModelInfo,
     TokenUsage,
@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 # Model registry
 # ---------------------------------------------------------------------------
 
-_ANTHROPIC_MODELS: Dict[str, Dict[str, Any]] = {
+_ANTHROPIC_MODELS: dict[str, dict[str, Any]] = {
     "claude-sonnet-4-20250514": {
         "context_window": 200000,
         "max_output_tokens": 16384,
@@ -85,7 +85,7 @@ _ANTHROPIC_MODELS: Dict[str, Dict[str, Any]] = {
     },
 }
 
-_DEFAULT_ANTHROPIC_INFO: Dict[str, Any] = {
+_DEFAULT_ANTHROPIC_INFO: dict[str, Any] = {
     "context_window": 200000,
     "max_output_tokens": 4096,
     "supports_tools": True,
@@ -129,13 +129,13 @@ class AnthropicProvider(BaseLLMProvider):
     def __init__(
         self,
         model: str = "claude-sonnet-4-20250514",
-        api_key: Optional[str] = None,
-        api_base: Optional[str] = None,
+        api_key: str | None = None,
+        api_base: str | None = None,
         temperature: float = 0.7,
         max_tokens: int = 4096,
         max_retries: int = 3,
         timeout: float = 60.0,
-        anthropic_version: Optional[str] = None,
+        anthropic_version: str | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(
@@ -151,7 +151,7 @@ class AnthropicProvider(BaseLLMProvider):
         self.anthropic_version = anthropic_version or self.DEFAULT_VERSION
         self.max_retries = max_retries
         self.timeout = timeout
-        self._last_usage: Optional[TokenUsage] = None
+        self._last_usage: TokenUsage | None = None
 
     # -- Model info ---------------------------------------------------------
 
@@ -163,15 +163,15 @@ class AnthropicProvider(BaseLLMProvider):
             **info,
         )
 
-    def get_last_usage(self) -> Optional[TokenUsage]:
+    def get_last_usage(self) -> TokenUsage | None:
         return self._last_usage
 
     # -- Message conversion -------------------------------------------------
 
     @staticmethod
     def _convert_messages(
-        messages: List[Dict[str, str]],
-    ) -> tuple[Optional[str], List[Dict[str, Any]]]:
+        messages: list[dict[str, str]],
+    ) -> tuple[str | None, list[dict[str, Any]]]:
         """Convert OpenAI-style messages to Anthropic format.
 
         Anthropic separates system prompts and does not allow a ``system``
@@ -183,8 +183,8 @@ class AnthropicProvider(BaseLLMProvider):
         tuple[str | None, list[dict]]
             (system_prompt, anthropic_messages)
         """
-        system_prompt: Optional[str] = None
-        anthropic_messages: List[Dict[str, Any]] = []
+        system_prompt: str | None = None
+        anthropic_messages: list[dict[str, Any]] = []
 
         for m in messages:
             role = m.get("role", "")
@@ -219,14 +219,14 @@ class AnthropicProvider(BaseLLMProvider):
 
     @staticmethod
     def _convert_tools(
-        tools: List[Dict[str, Any]],
-    ) -> List[Dict[str, Any]]:
+        tools: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
         """Convert OpenAI-style tools to Anthropic format."""
-        anthropic_tools: List[Dict[str, Any]] = []
+        anthropic_tools: list[dict[str, Any]] = []
         for tool in tools:
             if tool.get("type") == "function":
                 func = tool["function"]
-                anth_tool: Dict[str, Any] = {
+                anth_tool: dict[str, Any] = {
                     "name": func["name"],
                     "description": func.get("description", ""),
                     "input_schema": func.get("parameters", {"type": "object", "properties": {}}),
@@ -240,7 +240,7 @@ class AnthropicProvider(BaseLLMProvider):
 
     def _complete_sync(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         temperature: float,
         max_tokens: int,
         **kwargs: Any,
@@ -254,12 +254,12 @@ class AnthropicProvider(BaseLLMProvider):
 
     def _complete_sync_with_tools(
         self,
-        messages: List[Dict[str, str]],
-        tools: List[Dict[str, Any]],
+        messages: list[dict[str, str]],
+        tools: list[dict[str, Any]],
         temperature: float,
         max_tokens: int,
         **kwargs: Any,
-    ) -> tuple[str, List[Dict[str, Any]]]:
+    ) -> tuple[str, list[dict[str, Any]]]:
         """Completion with tool calling."""
         self.validate_messages(messages)
         system_prompt, anth_messages = self._convert_messages(messages)
@@ -275,7 +275,7 @@ class AnthropicProvider(BaseLLMProvider):
 
     async def _complete_async(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         temperature: float,
         max_tokens: int,
         **kwargs: Any,
@@ -292,7 +292,7 @@ class AnthropicProvider(BaseLLMProvider):
 
     async def stream(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         **kwargs: Any,
     ) -> AsyncIterator[str]:
         """Stream tokens from Anthropic Claude."""
@@ -305,13 +305,10 @@ class AnthropicProvider(BaseLLMProvider):
             system=system_prompt, stream=True, **kwargs,
         )
 
-        loop = asyncio.get_event_loop()
-
         def _do_stream():
             req = self._make_request(payload)
             try:
                 resp = urllib.request.urlopen(req, timeout=self.timeout)
-                current_line = ""
                 for raw_line in resp:
                     decoded = raw_line.decode("utf-8").strip()
                     if not decoded.startswith("data: "):
@@ -330,7 +327,7 @@ class AnthropicProvider(BaseLLMProvider):
             except Exception as exc:
                 raise LLMUnavailableError(f"Streaming error: {exc}") from exc
 
-        chunks: List[str] = []
+        chunks: list[str] = []
         for chunk in _do_stream():
             chunks.append(chunk)
         for chunk in chunks:
@@ -338,12 +335,12 @@ class AnthropicProvider(BaseLLMProvider):
 
     # -- HTTP layer ---------------------------------------------------------
 
-    def _make_request(self, payload: Dict[str, Any]) -> urllib.request.Request:
+    def _make_request(self, payload: dict[str, Any]) -> urllib.request.Request:
         """Build a urllib Request for the Anthropic API."""
         url = f"{self.api_base}/v1/messages"
         data = json.dumps(payload).encode("utf-8")
 
-        headers: Dict[str, str] = {
+        headers: dict[str, str] = {
             "Content-Type": "application/json",
             "anthropic-version": self.anthropic_version,
             "x-api-key": self.api_key,
@@ -355,9 +352,9 @@ class AnthropicProvider(BaseLLMProvider):
 
         return urllib.request.Request(url, data=data, headers=headers, method="POST")
 
-    def _request_with_retry(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+    def _request_with_retry(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Send request with exponential backoff retry."""
-        last_exc: Optional[Exception] = None
+        last_exc: Exception | None = None
         for attempt in range(self.max_retries + 1):
             try:
                 req = self._make_request(payload)
@@ -435,13 +432,13 @@ class AnthropicProvider(BaseLLMProvider):
 
     def _build_payload(
         self,
-        messages: List[Dict[str, Any]],
+        messages: list[dict[str, Any]],
         temperature: float,
         max_tokens: int,
         **kwargs: Any,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Build the Anthropic API request payload."""
-        payload: Dict[str, Any] = {
+        payload: dict[str, Any] = {
             "model": self.model,
             "messages": messages,
             "max_tokens": max_tokens,
@@ -454,7 +451,7 @@ class AnthropicProvider(BaseLLMProvider):
                 payload[key] = kwargs[key]
 
         # System prompt is a top-level field in Anthropic
-        if "system" in kwargs and kwargs["system"]:
+        if kwargs.get("system"):
             payload["system"] = kwargs["system"]
 
         return payload
@@ -462,7 +459,7 @@ class AnthropicProvider(BaseLLMProvider):
     # -- Response parsing ---------------------------------------------------
 
     @staticmethod
-    def _extract_text(response: Dict[str, Any]) -> str:
+    def _extract_text(response: dict[str, Any]) -> str:
         """Extract text content from an Anthropic response."""
         try:
             content = response["content"]
@@ -475,7 +472,7 @@ class AnthropicProvider(BaseLLMProvider):
             raise LLMError(f"Malformed response: {exc}") from exc
 
     @staticmethod
-    def _extract_text_and_tools(response: Dict[str, Any]) -> tuple[str, List[Dict[str, Any]]]:
+    def _extract_text_and_tools(response: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
         """Extract text and tool use blocks from an Anthropic response."""
         try:
             content = response["content"]

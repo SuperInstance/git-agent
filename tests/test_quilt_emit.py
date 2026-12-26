@@ -19,11 +19,13 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
+import itertools
+
 from git_agent.quilt_emit import (
+    SCHEMA_PATH,
     QuiltEmitter,
     QuiltValidationError,
     fnv1a,
-    SCHEMA_PATH,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -135,7 +137,7 @@ def test_hash_chain_links_every_line(emitter):
     wal = emitter.wal()
     assert len(wal) == 3
     assert wal[0]["prev_hash"] == "0" * 16
-    for prev, cur in zip(wal, wal[1:]):
+    for prev, cur in itertools.pairwise(wal):
         assert cur["prev_hash"] == prev["hash"]
 
 

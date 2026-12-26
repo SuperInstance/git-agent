@@ -17,58 +17,48 @@ from __future__ import annotations
 import base64
 import json
 import subprocess
+import sys
 import tempfile
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional
-from unittest import mock
 
 import pytest
 
-import sys
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from git_agent.github.client import (
-    CacheEntry,
-    GitHubAPIClient,
-    GitHubError,
-    GitHubNotFoundError,
-    GitHubRateLimitError,
-    RateLimitInfo,
-)
-from git_agent.github.pr import PullRequestManager, PRInfo
-from git_agent.github.repo import RepoManager, RepoInfo
-from git_agent.fleet.reader import (
-    Bottle,
-    FleetReader,
-    FleetStatus,
-    FleetTask,
-    OrgRepo,
-)
-from git_agent.fleet.planner import (
-    AgentCapabilities,
-    FleetPlanner,
-    ScoredTask,
+from git_agent.agent import TaskPriority
+from git_agent.fleet.communicator import Bottle as CommBottle
+from git_agent.fleet.communicator import (
+    FleetCommunicator,
+    I2IMessage,
 )
 from git_agent.fleet.executor import (
     BatchResult,
     ExecutionResult,
     TaskExecutor,
 )
-from git_agent.fleet.communicator import (
-    Bottle as CommBottle,
-    FleetCommunicator,
-    I2IMessage,
+from git_agent.fleet.planner import (
+    FleetPlanner,
+)
+from git_agent.fleet.reader import (
+    Bottle,
+    FleetReader,
+    FleetTask,
+    OrgRepo,
 )
 from git_agent.fleet.researcher import (
-    DependencyNode,
     FleetResearcher,
     IntegrationOpportunity,
     ResearchFinding,
     ResearchReport,
 )
-from git_agent.agent import Task, TaskPriority
-
+from git_agent.github.client import (
+    CacheEntry,
+    GitHubAPIClient,
+    GitHubNotFoundError,
+    RateLimitInfo,
+)
+from git_agent.github.pr import PRInfo, PullRequestManager
+from git_agent.github.repo import RepoInfo, RepoManager
 
 # ===================================================================
 # Test Doubles
@@ -78,16 +68,16 @@ class MockGitHub:
     """Mock GitHub client for testing."""
 
     def __init__(self):
-        self.repos: Dict[str, Dict] = {}
-        self.files: Dict[str, str] = {}
-        self.bottles_data: List[Dict] = []
-        self.prs: List[Dict] = []
-        self.branches: List[str] = []
-        self.commits: List[Dict] = []
-        self.org_repos: List[Dict] = []
-        self.cloned_urls: List[str] = []
-        self._file_shas: Dict[str, str] = {}
-        self.call_log: List[str] = []
+        self.repos: dict[str, dict] = {}
+        self.files: dict[str, str] = {}
+        self.bottles_data: list[dict] = []
+        self.prs: list[dict] = []
+        self.branches: list[str] = []
+        self.commits: list[dict] = []
+        self.org_repos: list[dict] = []
+        self.cloned_urls: list[str] = []
+        self._file_shas: dict[str, str] = {}
+        self.call_log: list[str] = []
 
     def get_repo(self, owner, repo):
         key = f"{owner}/{repo}"
@@ -316,7 +306,6 @@ class TestGitHubAPIClient:
 
     def test_protocol_compatibility(self):
         """GitHubAPIClient should satisfy the GitHubClient Protocol."""
-        from git_agent.agent import GitHubClient as GitHubClientProtocol
         client = GitHubAPIClient(token="ghp_test")
         # The Protocol is structural - just check method existence
         for method_name in [

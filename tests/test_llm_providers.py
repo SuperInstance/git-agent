@@ -15,16 +15,18 @@ from __future__ import annotations
 
 import asyncio
 import json
-from pathlib import Path
-from typing import Any, Dict, List, Optional
-from unittest import mock
-
-import pytest
 
 # Ensure src is importable
 import sys
+from pathlib import Path
+
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
+import contextlib
+
+from git_agent.llm.anthropic import AnthropicProvider
 from git_agent.llm.base import (
     BaseLLMProvider,
     ChatMessage,
@@ -36,16 +38,12 @@ from git_agent.llm.base import (
     LLMTimeoutError,
     LLMUnavailableError,
     ModelInfo,
-    ProviderCapability,
-    StreamingProvider,
     TokenUsage,
     ToolCall,
-    ToolCapableProvider,
 )
 from git_agent.llm.mock import CallRecord, MockProvider
-from git_agent.llm.openai_compat import OpenAICompatibleProvider
-from git_agent.llm.anthropic import AnthropicProvider
 from git_agent.llm.ollama import OllamaProvider
+from git_agent.llm.openai_compat import OpenAICompatibleProvider
 from git_agent.llm.proxy import ProxyProvider
 from git_agent.llm.router import (
     CostTier,
@@ -54,7 +52,6 @@ from git_agent.llm.router import (
     RoutingStrategy,
     TokenBudget,
 )
-
 
 # ===================================================================
 # TESTS: base.py (8 tests)
@@ -860,10 +857,8 @@ class TestLLMRouterHealth:
             "flaky",
             MockProvider(error_on_call=1, response="ok"),
         )
-        try:
+        with contextlib.suppress(LLMError):
             router.complete([{"role": "user", "content": "fail"}], provider="flaky", failover=False)
-        except LLMError:
-            pass
 
         report = router.get_health_report()
         assert report["providers"]["flaky"]["total_errors"] == 1
@@ -873,10 +868,8 @@ class TestLLMRouterHealth:
         router = LLMRouter()
         mock = MockProvider(error_on_call=1)
         router.add_provider("test", mock)
-        try:
+        with contextlib.suppress(LLMError):
             router.complete([{"role": "user", "content": "fail"}], provider="test", failover=False)
-        except LLMError:
-            pass
         router.reset_health("test")
         report = router.get_health_report()
         assert report["providers"]["test"]["consecutive_failures"] == 0

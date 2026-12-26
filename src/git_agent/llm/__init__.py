@@ -28,6 +28,7 @@ Quick start::
     result = router.complete(messages, capability="code")
 """
 
+from .anthropic import AnthropicProvider
 from .base import (
     BaseLLMProvider,
     ChatMessage,
@@ -45,9 +46,9 @@ from .base import (
     ToolCall,
     ToolCapableProvider,
 )
-from .openai_compat import OpenAICompatibleProvider
-from .anthropic import AnthropicProvider
+from .mock import CallRecord, MockProvider
 from .ollama import OllamaProvider
+from .openai_compat import OpenAICompatibleProvider
 from .proxy import ProxyProvider
 from .router import (
     CostTier,
@@ -56,36 +57,32 @@ from .router import (
     RoutingStrategy,
     TokenBudget,
 )
-from .mock import CallRecord, MockProvider
 
 __all__ = [
-    # Base / Protocol
+    "AnthropicProvider",
     "BaseLLMProvider",
+    "CallRecord",
     "ChatMessage",
+    "CostTier",
     "LLMAuthError",
     "LLMContextError",
     "LLMError",
     "LLMProvider",
     "LLMRateLimitError",
+    "LLMRouter",
     "LLMTimeoutError",
     "LLMUnavailableError",
+    "MockProvider",
     "ModelInfo",
+    "OllamaProvider",
+    "OpenAICompatibleProvider",
     "ProviderCapability",
+    "ProviderEntry",
+    "ProxyProvider",
+    "RoutingStrategy",
     "StreamingProvider",
+    "TokenBudget",
     "TokenUsage",
     "ToolCall",
     "ToolCapableProvider",
-    # Providers
-    "OpenAICompatibleProvider",
-    "AnthropicProvider",
-    "OllamaProvider",
-    "ProxyProvider",
-    "MockProvider",
-    "CallRecord",
-    # Router
-    "CostTier",
-    "LLMRouter",
-    "ProviderEntry",
-    "RoutingStrategy",
-    "TokenBudget",
 ]

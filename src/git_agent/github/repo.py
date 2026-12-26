@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -31,11 +31,11 @@ class RepoInfo:
     stars: int = 0
     forks_count: int = 0
     html_url: str = ""
-    topics: List[str] = field(default_factory=list)
+    topics: list[str] = field(default_factory=list)
     updated_at: str = ""
 
     @classmethod
-    def from_api_response(cls, data: Dict[str, Any]) -> RepoInfo:
+    def from_api_response(cls, data: dict[str, Any]) -> RepoInfo:
         """Create RepoInfo from a GitHub API repository response."""
         full_name = data.get("full_name", "")
         owner, name = full_name.split("/", 1) if "/" in full_name else ("", full_name)
@@ -70,7 +70,7 @@ class RepoManager:
     def __init__(
         self,
         client: Any,
-        work_dir: Optional[Path] = None,
+        work_dir: Path | None = None,
     ) -> None:
         self.client = client
         self.work_dir = work_dir or Path(tempfile.mkdtemp(prefix="git-agent-"))
@@ -91,7 +91,7 @@ class RepoManager:
         self,
         owner: str,
         repo: str,
-        branch: Optional[str] = None,
+        branch: str | None = None,
     ) -> Path:
         """Fork a repo and clone the fork locally.
 
@@ -109,8 +109,8 @@ class RepoManager:
     def clone_repo(
         self,
         url: str,
-        path: Optional[Path] = None,
-        branch: Optional[str] = None,
+        path: Path | None = None,
+        branch: str | None = None,
     ) -> Path:
         """Clone a repository locally.
 
@@ -144,7 +144,7 @@ class RepoManager:
         repo: str,
         branch: str,
         from_branch: str = "main",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Create a new branch on a remote repository."""
         return self.client.create_branch(owner, repo, branch, from_branch)
 
@@ -180,7 +180,7 @@ class RepoManager:
         repo_path: Path,
         message: str,
         branch: str,
-        files: Optional[List[str]] = None,
+        files: list[str] | None = None,
         push: bool = True,
     ) -> str:
         """Stage, commit, and optionally push files.
@@ -226,7 +226,7 @@ class RepoManager:
         self,
         org: str,
         per_page: int = 100,
-    ) -> List[RepoInfo]:
+    ) -> list[RepoInfo]:
         """List all repos for an organization."""
         raw = self.client.list_org_repos(org, per_page=per_page)
         return [RepoInfo.from_api_response(r) for r in raw]
@@ -240,8 +240,8 @@ class RepoManager:
         owner: str,
         repo: str,
         path: str = "",
-        ref: Optional[str] = None,
-    ) -> List[Dict[str, Any]]:
+        ref: str | None = None,
+    ) -> list[dict[str, Any]]:
         """List files/directories in a repo."""
         return self.client.list_files(owner, repo, path, ref=ref)
 
@@ -250,8 +250,8 @@ class RepoManager:
         owner: str,
         repo: str,
         path: str,
-        ref: Optional[str] = None,
-    ) -> Optional[str]:
+        ref: str | None = None,
+    ) -> str | None:
         """Read file contents from GitHub API."""
         return self.client.get_file_contents(owner, repo, path, ref=ref)
 
@@ -263,8 +263,8 @@ class RepoManager:
         content: str,
         message: str,
         branch: str,
-        sha: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        sha: str | None = None,
+    ) -> dict[str, Any]:
         """Create or update a file via GitHub API."""
         return self.client.create_or_update_file(
             owner, repo, path, content, message, branch, sha=sha,
@@ -277,7 +277,7 @@ class RepoManager:
     @staticmethod
     def _run_git(repo_path: Path, *args: str) -> subprocess.CompletedProcess:
         """Run a git command in a repo directory."""
-        cmd = ["git"] + list(args)
+        cmd = ["git", *list(args)]
         logger.debug("Running: %s (cwd=%s)", " ".join(cmd), repo_path)
         result = subprocess.run(
             cmd,

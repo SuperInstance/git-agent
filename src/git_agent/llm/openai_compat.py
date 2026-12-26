@@ -25,17 +25,16 @@ import asyncio
 import json
 import logging
 import time
-import urllib.request
 import urllib.error
-from typing import Any, AsyncIterator, Dict, List, Optional
+import urllib.request
+from collections.abc import AsyncIterator
+from typing import Any
 
 from .base import (
     BaseLLMProvider,
     LLMAuthError,
-    LLMContextError,
     LLMError,
     LLMRateLimitError,
-    LLMTimeoutError,
     LLMUnavailableError,
     ModelInfo,
     TokenUsage,
@@ -48,7 +47,7 @@ logger = logging.getLogger(__name__)
 # Known model defaults
 # ---------------------------------------------------------------------------
 
-_MODEL_REGISTRY: Dict[str, Dict[str, Any]] = {
+_MODEL_REGISTRY: dict[str, dict[str, Any]] = {
     "gpt-4o": {
         "context_window": 128000,
         "max_output_tokens": 16384,
@@ -114,7 +113,7 @@ _MODEL_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
 }
 
-_DEFAULT_MODEL_INFO: Dict[str, Any] = {
+_DEFAULT_MODEL_INFO: dict[str, Any] = {
     "context_window": 4096,
     "max_output_tokens": 4096,
     "supports_tools": False,
@@ -163,8 +162,8 @@ class OpenAICompatibleProvider(BaseLLMProvider):
     def __init__(
         self,
         model: str = "gpt-4o-mini",
-        api_key: Optional[str] = None,
-        api_base: Optional[str] = None,
+        api_key: str | None = None,
+        api_base: str | None = None,
         temperature: float = 0.7,
         max_tokens: int = 4096,
         top_p: float = 1.0,
@@ -186,7 +185,7 @@ class OpenAICompatibleProvider(BaseLLMProvider):
         self.top_p = top_p
         self.max_retries = max_retries
         self.timeout = timeout
-        self._last_usage: Optional[TokenUsage] = None
+        self._last_usage: TokenUsage | None = None
 
     # -- Model info ---------------------------------------------------------
 
@@ -198,7 +197,7 @@ class OpenAICompatibleProvider(BaseLLMProvider):
             **info,
         )
 
-    def get_last_usage(self) -> Optional[TokenUsage]:
+    def get_last_usage(self) -> TokenUsage | None:
         """Return token usage from the last API call."""
         return self._last_usage
 
@@ -206,7 +205,7 @@ class OpenAICompatibleProvider(BaseLLMProvider):
 
     def _complete_sync(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         temperature: float,
         max_tokens: int,
         **kwargs: Any,
@@ -218,12 +217,12 @@ class OpenAICompatibleProvider(BaseLLMProvider):
 
     def _complete_sync_with_tools(
         self,
-        messages: List[Dict[str, str]],
-        tools: List[Dict[str, Any]],
+        messages: list[dict[str, str]],
+        tools: list[dict[str, Any]],
         temperature: float,
         max_tokens: int,
         **kwargs: Any,
-    ) -> tuple[str, List[Dict[str, Any]]]:
+    ) -> tuple[str, list[dict[str, Any]]]:
         """Completion with tool calling."""
         self.validate_messages(messages)
         payload = self._build_payload(messages, temperature, max_tokens, tools=tools, **kwargs)
@@ -234,7 +233,7 @@ class OpenAICompatibleProvider(BaseLLMProvider):
 
     async def _complete_async(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         temperature: float,
         max_tokens: int,
         **kwargs: Any,
@@ -250,7 +249,7 @@ class OpenAICompatibleProvider(BaseLLMProvider):
 
     async def stream(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         **kwargs: Any,
     ) -> AsyncIterator[str]:
         """Stream tokens from the model."""
@@ -260,8 +259,6 @@ class OpenAICompatibleProvider(BaseLLMProvider):
         payload = self._build_payload(messages, temperature, max_tokens, stream=True, **kwargs)
 
         # Use sync HTTP with streaming in an executor
-        loop = asyncio.get_event_loop()
-
         def _do_stream():
             req = self._make_request(payload)
             try:
@@ -284,7 +281,7 @@ class OpenAICompatibleProvider(BaseLLMProvider):
 
         # Since we can't directly yield from a thread, we collect
         # and yield from the main thread
-        chunks: List[str] = []
+        chunks: list[str] = []
         for chunk in _do_stream():
             chunks.append(chunk)
         for chunk in chunks:
@@ -292,12 +289,12 @@ class OpenAICompatibleProvider(BaseLLMProvider):
 
     # -- HTTP layer ---------------------------------------------------------
 
-    def _make_request(self, payload: Dict[str, Any]) -> urllib.request.Request:
+    def _make_request(self, payload: dict[str, Any]) -> urllib.request.Request:
         """Build a urllib Request for the API."""
         url = f"{self.api_base}/chat/completions"
         data = json.dumps(payload).encode("utf-8")
 
-        headers: Dict[str, str] = {
+        headers: dict[str, str] = {
             "Content-Type": "application/json",
         }
         if self.api_key:
@@ -309,9 +306,9 @@ class OpenAICompatibleProvider(BaseLLMProvider):
 
         return urllib.request.Request(url, data=data, headers=headers, method="POST")
 
-    def _request_with_retry(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+    def _request_with_retry(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Send request with exponential backoff retry."""
-        last_exc: Optional[Exception] = None
+        last_exc: Exception | None = None
         for attempt in range(self.max_retries + 1):
             try:
                 req = self._make_request(payload)
@@ -390,13 +387,13 @@ class OpenAICompatibleProvider(BaseLLMProvider):
 
     def _build_payload(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         temperature: float,
         max_tokens: int,
         **kwargs: Any,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Build the API request payload."""
-        payload: Dict[str, Any] = {
+        payload: dict[str, Any] = {
             "model": self.model,
             "messages": messages,
             "temperature": temperature,
@@ -416,7 +413,7 @@ class OpenAICompatibleProvider(BaseLLMProvider):
     # -- Response parsing ---------------------------------------------------
 
     @staticmethod
-    def _extract_text(response: Dict[str, Any]) -> str:
+    def _extract_text(response: dict[str, Any]) -> str:
         """Extract the text content from a chat completion response."""
         try:
             return response["choices"][0]["message"]["content"] or ""
@@ -424,7 +421,7 @@ class OpenAICompatibleProvider(BaseLLMProvider):
             raise LLMError(f"Malformed response: {exc}") from exc
 
     @staticmethod
-    def _extract_text_and_tools(response: Dict[str, Any]) -> tuple[str, List[Dict[str, Any]]]:
+    def _extract_text_and_tools(response: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
         """Extract text and tool calls from a chat completion response."""
         try:
             message = response["choices"][0]["message"]

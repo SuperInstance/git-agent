@@ -13,15 +13,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import time
-import urllib.request
 import urllib.error
-from typing import Any, AsyncIterator, Dict, List, Optional
+import urllib.request
+from collections.abc import AsyncIterator
+from typing import Any
 
 from .base import (
     BaseLLMProvider,
     LLMError,
-    LLMTimeoutError,
     LLMUnavailableError,
     ModelInfo,
     TokenUsage,
@@ -60,7 +59,7 @@ class OllamaProvider(BaseLLMProvider):
     def __init__(
         self,
         model: str = "llama3",
-        base_url: Optional[str] = None,
+        base_url: str | None = None,
         temperature: float = 0.7,
         max_tokens: int = 4096,
         timeout: float = 120.0,
@@ -75,7 +74,7 @@ class OllamaProvider(BaseLLMProvider):
         )
         self.base_url = (base_url or self.DEFAULT_BASE_URL).rstrip("/")
         self.timeout = timeout
-        self._last_usage: Optional[TokenUsage] = None
+        self._last_usage: TokenUsage | None = None
 
     # -- Model info ---------------------------------------------------------
 
@@ -92,12 +91,12 @@ class OllamaProvider(BaseLLMProvider):
             cost_per_1k_completion_tokens=0.0,
         )
 
-    def get_last_usage(self) -> Optional[TokenUsage]:
+    def get_last_usage(self) -> TokenUsage | None:
         return self._last_usage
 
     # -- Model management ---------------------------------------------------
 
-    def list_models(self) -> List[Dict[str, Any]]:
+    def list_models(self) -> list[dict[str, Any]]:
         """List available models on the Ollama server."""
         url = f"{self.base_url}/api/tags"
         try:
@@ -108,7 +107,7 @@ class OllamaProvider(BaseLLMProvider):
         except Exception as exc:
             raise LLMUnavailableError(f"Failed to list models: {exc}") from exc
 
-    def pull_model(self, model: str) -> Dict[str, Any]:
+    def pull_model(self, model: str) -> dict[str, Any]:
         """Pull/download a model from the Ollama registry."""
         url = f"{self.base_url}/api/pull"
         payload = json.dumps({"name": model, "stream": False}).encode("utf-8")
@@ -121,7 +120,7 @@ class OllamaProvider(BaseLLMProvider):
         except Exception as exc:
             raise LLMError(f"Failed to pull model '{model}': {exc}") from exc
 
-    def show_model_info(self, model: Optional[str] = None) -> Dict[str, Any]:
+    def show_model_info(self, model: str | None = None) -> dict[str, Any]:
         """Get detailed info about a model."""
         url = f"{self.base_url}/api/show"
         payload = json.dumps({"name": model or self.model}).encode("utf-8")
@@ -137,13 +136,13 @@ class OllamaProvider(BaseLLMProvider):
     # -- Message conversion -------------------------------------------------
 
     @staticmethod
-    def _convert_messages(messages: List[Dict[str, str]]) -> str:
+    def _convert_messages(messages: list[dict[str, str]]) -> str:
         """Convert messages to Ollama prompt format.
 
         Ollama /api/chat accepts messages in OpenAI-compatible format,
         but we build a simple prompt for /api/generate as fallback.
         """
-        parts: List[str] = []
+        parts: list[str] = []
         for m in messages:
             role = m.get("role", "").upper()
             content = m.get("content", "")
@@ -152,7 +151,7 @@ class OllamaProvider(BaseLLMProvider):
             elif role == "USER":
                 parts.append(f"<|user|>\n{content}")
             elif role == "ASSISTANT":
-                parts.append(f"<|assistant|]\n{content}")
+                parts.append(f"<|assistant|>\n{content}")
             else:
                 parts.append(content)
         return "\n\n".join(parts)
@@ -161,7 +160,7 @@ class OllamaProvider(BaseLLMProvider):
 
     def _complete_sync(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         temperature: float,
         max_tokens: int,
         **kwargs: Any,
@@ -190,7 +189,7 @@ class OllamaProvider(BaseLLMProvider):
 
     async def _complete_async(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         temperature: float,
         max_tokens: int,
         **kwargs: Any,
@@ -217,7 +216,7 @@ class OllamaProvider(BaseLLMProvider):
 
     async def stream(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         **kwargs: Any,
     ) -> AsyncIterator[str]:
         """Stream tokens from Ollama."""
@@ -227,8 +226,6 @@ class OllamaProvider(BaseLLMProvider):
         payload = self._build_chat_payload(
             messages, temperature, max_tokens, stream=True, **kwargs,
         )
-
-        loop = asyncio.get_event_loop()
 
         def _do_stream():
             url = f"{self.base_url}/api/chat"
@@ -257,7 +254,7 @@ class OllamaProvider(BaseLLMProvider):
             except Exception as exc:
                 raise LLMUnavailableError(f"Streaming error: {exc}") from exc
 
-        chunks: List[str] = []
+        chunks: list[str] = []
         for chunk in _do_stream():
             chunks.append(chunk)
         for chunk in chunks:
@@ -265,7 +262,7 @@ class OllamaProvider(BaseLLMProvider):
 
     # -- HTTP layer ---------------------------------------------------------
 
-    def _request(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+    def _request(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Send request to Ollama server."""
         url = f"{self.base_url}/api/chat"
         data = json.dumps(payload).encode("utf-8")
@@ -288,13 +285,13 @@ class OllamaProvider(BaseLLMProvider):
 
     def _build_chat_payload(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         temperature: float,
         max_tokens: int,
         **kwargs: Any,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Build the Ollama /api/chat payload."""
-        payload: Dict[str, Any] = {
+        payload: dict[str, Any] = {
             "model": self.model,
             "messages": messages,
             "stream": kwargs.get("stream", False),

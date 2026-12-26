@@ -19,11 +19,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from git_agent.projection import render_state_md, render_state_json
 from git_agent.jev_gate import JevGate
+from git_agent.projection import render_state_json, render_state_md
 from git_agent.quilt_emit import QuiltEmitter
 
-FIXTURES = Path("/tmp/git-agent/tests/fixtures")
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
 EVENT_ORDER = ["session_start", "worklog", "task_completion", "promotion",
                "fence", "skill", "snapshot", "heartbeat", "session_end"]
 

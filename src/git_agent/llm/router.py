@@ -28,19 +28,15 @@ Usage::
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import time
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import Any, Callable, Dict, List, Optional
+from enum import StrEnum
+from typing import Any
 
 from .base import (
     LLMError,
     LLMProvider,
-    ModelInfo,
-    ProviderCapability,
-    TokenUsage,
 )
 
 logger = logging.getLogger(__name__)
@@ -50,7 +46,7 @@ logger = logging.getLogger(__name__)
 # Routing config
 # ---------------------------------------------------------------------------
 
-class CostTier(str, Enum):
+class CostTier(StrEnum):
     """Cost tiers for provider selection."""
     FREE = "free"
     LOW = "low"
@@ -65,7 +61,7 @@ class CostTier(str, Enum):
         return NotImplemented
 
 
-class RoutingStrategy(str, Enum):
+class RoutingStrategy(StrEnum):
     """How to select a provider."""
     CAPABILITY = "capability"     # Best provider for the task
     CHEAPEST = "cheapest"         # Lowest cost provider
@@ -78,7 +74,7 @@ class ProviderEntry:
     """A registered provider with metadata."""
     name: str
     provider: LLMProvider
-    capabilities: List[str] = field(default_factory=lambda: ["chat"])
+    capabilities: list[str] = field(default_factory=lambda: ["chat"])
     cost_tier: CostTier = CostTier.MEDIUM
     priority: int = 0  # Higher = preferred
     max_retries: int = 2
@@ -88,8 +84,8 @@ class ProviderEntry:
     total_requests: int = 0
     total_errors: int = 0
     total_tokens_used: int = 0
-    last_success_time: Optional[float] = None
-    last_error_time: Optional[float] = None
+    last_success_time: float | None = None
+    last_error_time: float | None = None
     consecutive_failures: int = 0
 
     @property
@@ -104,7 +100,7 @@ class ProviderEntry:
         return self.consecutive_failures < 5
 
     @property
-    def model_info_dict(self) -> Dict[str, Any]:
+    def model_info_dict(self) -> dict[str, Any]:
         try:
             return self.provider.model_info()
         except Exception:
@@ -155,15 +151,15 @@ class LLMRouter:
 
     def __init__(
         self,
-        default_provider: Optional[str] = None,
+        default_provider: str | None = None,
         strategy: RoutingStrategy = RoutingStrategy.CAPABILITY,
-        budget: Optional[TokenBudget] = None,
+        budget: TokenBudget | None = None,
     ) -> None:
-        self._providers: Dict[str, ProviderEntry] = {}
+        self._providers: dict[str, ProviderEntry] = {}
         self.default_provider = default_provider
         self.strategy = strategy
         self.budget = budget or TokenBudget()
-        self._round_robin_counter: Dict[str, int] = {}
+        self._round_robin_counter: dict[str, int] = {}
 
     # -- Provider registration ----------------------------------------------
 
@@ -171,7 +167,7 @@ class LLMRouter:
         self,
         name: str,
         provider: LLMProvider,
-        capabilities: Optional[List[str]] = None,
+        capabilities: list[str] | None = None,
         cost_tier: CostTier = CostTier.MEDIUM,
         priority: int = 0,
         **kwargs: Any,
@@ -193,15 +189,15 @@ class LLMRouter:
         if name in self._providers:
             del self._providers[name]
 
-    def get_provider(self, name: str) -> Optional[ProviderEntry]:
+    def get_provider(self, name: str) -> ProviderEntry | None:
         """Get a registered provider by name."""
         return self._providers.get(name)
 
-    def list_providers(self) -> List[str]:
+    def list_providers(self) -> list[str]:
         """List all registered provider names."""
         return list(self._providers.keys())
 
-    def list_healthy_providers(self) -> List[str]:
+    def list_healthy_providers(self) -> list[str]:
         """List providers that are currently healthy."""
         return [
             name for name, entry in self._providers.items()
@@ -212,9 +208,9 @@ class LLMRouter:
 
     def _select_provider(
         self,
-        capability: Optional[str] = None,
-        provider: Optional[str] = None,
-        strategy: Optional[RoutingStrategy] = None,
+        capability: str | None = None,
+        provider: str | None = None,
+        strategy: RoutingStrategy | None = None,
     ) -> ProviderEntry:
         """Select the best provider for a request."""
         strat = strategy or self.strategy
@@ -278,9 +274,9 @@ class LLMRouter:
 
     def _get_failover_order(
         self,
-        provider_name: Optional[str] = None,
-        capability: Optional[str] = None,
-    ) -> List[ProviderEntry]:
+        provider_name: str | None = None,
+        capability: str | None = None,
+    ) -> list[ProviderEntry]:
         """Get ordered list of providers to try for failover."""
         if provider_name:
             primary = self._providers.get(provider_name)
@@ -291,7 +287,7 @@ class LLMRouter:
                     if e.name != provider_name and e.enabled and e.is_healthy
                 ]
                 others.sort(key=lambda e: (-e.priority, e.cost_tier))
-                return [primary] + others
+                return [primary, *others]
 
         candidates = [
             e for e in self._providers.values()
@@ -304,13 +300,13 @@ class LLMRouter:
 
     def complete(
         self,
-        messages: List[Dict[str, str]],
-        temperature: Optional[float] = None,
-        max_tokens: Optional[int] = None,
-        provider: Optional[str] = None,
-        capability: Optional[str] = None,
+        messages: list[dict[str, str]],
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+        provider: str | None = None,
+        capability: str | None = None,
         failover: bool = True,
-        strategy: Optional[RoutingStrategy] = None,
+        strategy: RoutingStrategy | None = None,
         **kwargs: Any,
     ) -> str:
         """Route a completion request to the best provider.
@@ -343,7 +339,7 @@ class LLMRouter:
             entry = self._select_provider(capability, provider, strategy)
             entries = [entry]
 
-        last_error: Optional[Exception] = None
+        last_error: Exception | None = None
         for entry in entries:
             try:
                 result = entry.provider.complete(
@@ -368,7 +364,7 @@ class LLMRouter:
 
     async def acomplete(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         **kwargs: Any,
     ) -> str:
         """Async version of :meth:`complete`."""
@@ -383,7 +379,7 @@ class LLMRouter:
             entry = self._select_provider(capability, provider, strategy)
             entries = [entry]
 
-        last_error: Optional[Exception] = None
+        last_error: Exception | None = None
         for entry in entries:
             try:
                 result = await entry.provider.acomplete(messages, **kwargs)
@@ -404,7 +400,7 @@ class LLMRouter:
 
     # -- Model info ---------------------------------------------------------
 
-    def model_info(self, provider_name: Optional[str] = None) -> Dict[str, Any]:
+    def model_info(self, provider_name: str | None = None) -> dict[str, Any]:
         """Get model info for a specific provider or the default."""
         if provider_name:
             entry = self._providers.get(provider_name)
@@ -417,9 +413,9 @@ class LLMRouter:
 
     # -- Health monitoring --------------------------------------------------
 
-    def get_health_report(self) -> Dict[str, Any]:
+    def get_health_report(self) -> dict[str, Any]:
         """Get health status for all registered providers."""
-        report: Dict[str, Any] = {
+        report: dict[str, Any] = {
             "total_providers": len(self._providers),
             "healthy_providers": 0,
             "providers": {},
@@ -449,7 +445,7 @@ class LLMRouter:
 
         return report
 
-    def reset_health(self, name: Optional[str] = None) -> None:
+    def reset_health(self, name: str | None = None) -> None:
         """Reset health stats for a provider or all providers."""
         if name:
             entry = self._providers.get(name)
@@ -461,7 +457,7 @@ class LLMRouter:
 
     # -- Tracking helpers ---------------------------------------------------
 
-    def _record_success(self, entry: ProviderEntry, messages: List[Dict[str, str]], result: str) -> None:
+    def _record_success(self, entry: ProviderEntry, messages: list[dict[str, str]], result: str) -> None:
         """Record a successful request."""
         entry.total_requests += 1
         entry.last_success_time = time.time()

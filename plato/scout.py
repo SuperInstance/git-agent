@@ -19,8 +19,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from datetime import UTC, datetime
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -48,7 +47,7 @@ SCOUT_SYSTEM_PROMPT = (
 def load_state() -> dict:
     if os.path.exists(STATE_FILE):
         try:
-            with open(STATE_FILE, "r", encoding="utf-8") as f:
+            with open(STATE_FILE, encoding="utf-8") as f:
                 return json.load(f)
         except (json.JSONDecodeError, OSError):
             pass
@@ -72,7 +71,7 @@ def save_state(state: dict) -> None:
 
 
 def log_error(msg: str) -> None:
-    ts = datetime.now(timezone.utc).isoformat()
+    ts = datetime.now(UTC).isoformat()
     entry = f"[{ts}] {msg}"
     print(entry, file=sys.stderr)
     state = load_state()
@@ -88,8 +87,8 @@ def log_error(msg: str) -> None:
 def _request(
     url: str,
     method: str = "GET",
-    headers: Optional[Dict[str, str]] = None,
-    data: Optional[bytes] = None,
+    headers: dict[str, str] | None = None,
+    data: bytes | None = None,
     timeout: int = 60,
 ) -> tuple:
     """Return (status_code, body_bytes). Raises urllib.error.HTTPError on failure."""
@@ -104,18 +103,16 @@ def _request(
 def api_request(
     url: str,
     method: str = "GET",
-    headers: Optional[Dict[str, str]] = None,
-    data: Optional[bytes] = None,
+    headers: dict[str, str] | None = None,
+    data: bytes | None = None,
     retries: int = 1,
 ) -> tuple:
     """Make an HTTP request with retry logic. Returns (status, body_bytes) or (None, None) on failure."""
-    last_exc = None
     for attempt in range(retries + 1):
         try:
             s, b = _request(url, method=method, headers=headers, data=data)
             return s, b
         except urllib.error.HTTPError as exc:
-            last_exc = exc
             body_text = exc.read() if hasattr(exc, 'read') else b''
             log_error(f"HTTP {exc.code} from {url[:80]}: {body_text[:200]}")
             if exc.code == 404:
@@ -125,7 +122,6 @@ def api_request(
                 continue
             return exc.code, body_text
         except Exception as exc:
-            last_exc = exc
             log_error(f"Request exception for {url[:80]}: {exc}")
             if attempt < retries:
                 time.sleep(1.5 * (attempt + 1))
@@ -134,7 +130,7 @@ def api_request(
     return None, None
 
 
-def github_headers() -> Dict[str, str]:
+def github_headers() -> dict[str, str]:
     token = os.environ.get("GITHUB_TOKEN", "")
     headers = {
         "Accept": "application/vnd.github+json",
@@ -146,7 +142,7 @@ def github_headers() -> Dict[str, str]:
     return headers
 
 
-def github_get(path: str, params: Optional[str] = None) -> Optional[dict]:
+def github_get(path: str, params: str | None = None) -> dict | None:
     url = f"{GITHUB_API}{path}"
     if params:
         url = f"{url}?{params}"
@@ -168,7 +164,7 @@ def github_get(path: str, params: Optional[str] = None) -> Optional[dict]:
 # GitHub data fetchers
 # ---------------------------------------------------------------------------
 
-def fetch_repo_metadata(owner: str, repo: str) -> Optional[dict]:
+def fetch_repo_metadata(owner: str, repo: str) -> dict | None:
     return github_get(f"/repos/{owner}/{repo}")
 
 
@@ -185,7 +181,7 @@ def fetch_readme(owner: str, repo: str) -> str:
         return content[:8000]
 
 
-def fetch_directory_listing(owner: str, repo: str, path: str = "", depth: int = 0) -> List[str]:
+def fetch_directory_listing(owner: str, repo: str, path: str = "", depth: int = 0) -> list[str]:
     if depth > 2:
         return []
     data = github_get(f"/repos/{owner}/{repo}/contents/{path}")
@@ -204,7 +200,7 @@ def fetch_directory_listing(owner: str, repo: str, path: str = "", depth: int = 
     return entries[:500]
 
 
-def fetch_commits(owner: str, repo: str) -> List[dict]:
+def fetch_commits(owner: str, repo: str) -> list[dict]:
     data = github_get(f"/repos/{owner}/{repo}/commits", params="per_page=10")
     if not data or not isinstance(data, list):
         return []
@@ -220,7 +216,7 @@ def fetch_commits(owner: str, repo: str) -> List[dict]:
     return commits
 
 
-def fetch_issues(owner: str, repo: str) -> List[dict]:
+def fetch_issues(owner: str, repo: str) -> list[dict]:
     data = github_get(f"/repos/{owner}/{repo}/issues", params="state=open&per_page=10")
     if not data or not isinstance(data, list):
         return []
@@ -234,7 +230,7 @@ def fetch_issues(owner: str, repo: str) -> List[dict]:
             "title": i.get("title", ""),
             "state": i.get("state", ""),
             "created_at": i.get("created_at", ""),
-            "labels": [l.get("name", "") for l in i.get("labels", [])],
+            "labels": [label.get("name", "") for label in i.get("labels", [])],
         })
     return issues
 
@@ -242,7 +238,7 @@ def fetch_issues(owner: str, repo: str) -> List[dict]:
 # LLM / DeepInfra
 # ---------------------------------------------------------------------------
 
-def call_deepinfra(context: str) -> Optional[List[dict]]:
+def call_deepinfra(context: str) -> list[dict] | None:
     url = f"{DEEPINFRA_BASE}/chat/completions"
     payload = {
         "model": DEEPINFRA_MODEL,
@@ -308,7 +304,7 @@ def submit_tile(tile: dict) -> bool:
 # Scouting logic
 # ---------------------------------------------------------------------------
 
-def build_context(owner: str, repo: str, metadata: dict, readme: str, dirs: List[str], commits: List[dict], issues: List[dict]) -> str:
+def build_context(owner: str, repo: str, metadata: dict, readme: str, dirs: list[str], commits: list[dict], issues: list[dict]) -> str:
     context = f"""GitHub Repository: {owner}/{repo}
 
 Metadata:
@@ -338,7 +334,7 @@ Recent Commits (last 5):
     return context
 
 
-def normalize_tile(tile: dict, owner: str, repo: str) -> Optional[dict]:
+def normalize_tile(tile: dict, owner: str, repo: str) -> dict | None:
     if not isinstance(tile, dict):
         return None
     domain = tile.get("domain", "")
@@ -394,7 +390,7 @@ def scout_repo(owner: str, repo: str) -> dict:
 
     elapsed = time.time() - start
     state["scouted_repos"][repo_key] = {
-        "last_scouted": datetime.now(timezone.utc).isoformat(),
+        "last_scouted": datetime.now(UTC).isoformat(),
         "tiles_generated": len(tiles) if tiles else 0,
         "tiles_accepted": accepted,
     }
@@ -407,7 +403,7 @@ def scout_repo(owner: str, repo: str) -> dict:
 # Org discovery
 # ---------------------------------------------------------------------------
 
-def discover_org_repos(org: str, limit: int = 10) -> List[str]:
+def discover_org_repos(org: str, limit: int = 10) -> list[str]:
     print(f"\n🔎 Discovering repos for: {org} ...")
     # Try org first, then user
     data = github_get(f"/orgs/{org}/repos", params=f"sort=pushed&direction=desc&per_page={limit}")
@@ -427,10 +423,10 @@ def discover_org_repos(org: str, limit: int = 10) -> List[str]:
 # Daemon mode helpers
 # ---------------------------------------------------------------------------
 
-def get_recently_pushed_repos() -> List[str]:
+def get_recently_pushed_repos() -> list[str]:
     """Search GitHub for repos with pushes in the last hour.
     Uses the search API with 'pushed:>YYYY-MM-DDTHH:MM:SSZ' qualifier."""
-    one_hour_ago = (datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)).isoformat()
+    one_hour_ago = (datetime.now(UTC).replace(minute=0, second=0, microsecond=0)).isoformat()
     query = f"pushed:>{one_hour_ago}"
     # GitHub search API has a max per_page of 100
     data = github_get("/search/repositories", params=f"q={urllib.parse.quote(query)}&sort=updated&order=desc&per_page=50")
@@ -455,7 +451,7 @@ def should_scout(repo_key: str, min_interval_hours: int = 24) -> bool:
         return True
     try:
         last_dt = datetime.fromisoformat(last.replace("Z", "+00:00"))
-        delta = datetime.now(timezone.utc) - last_dt
+        delta = datetime.now(UTC) - last_dt
         return delta.total_seconds() > min_interval_hours * 3600
     except Exception:
         return True
@@ -503,7 +499,7 @@ def cmd_daemon(args: argparse.Namespace) -> int:
                     else:
                         print(f"   ⏭️  Skipping {repo_key} (scouted recently)")
             else:
-                print(f"   No recently pushed repos found.")
+                print("   No recently pushed repos found.")
             print(f"   😴 Sleeping {interval}s ...")
             time.sleep(interval)
         except KeyboardInterrupt:
@@ -544,7 +540,7 @@ def main() -> int:
     p_daemon = subparsers.add_parser("daemon", help="Continuously scout new repos")
     p_daemon.add_argument("--interval", type=int, default=300, help="Sleep seconds between checks (default: 300)")
 
-    p_stats = subparsers.add_parser("stats", help="Show scouting statistics")
+    subparsers.add_parser("stats", help="Show scouting statistics")
 
     args = parser.parse_args()
 

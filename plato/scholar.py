@@ -11,8 +11,13 @@ Usage:
   python3 plato_scholar.py batch SuperInstance --limit 5
 """
 
-import json, urllib.request, sys, os, time, re, base64, argparse
-from typing import List, Optional, Dict
+import argparse
+import base64
+import json
+import os
+import re
+import time
+import urllib.request
 
 # Config
 DEEPINFRA_API_KEY = os.environ.get("DEEPINFRA_API_KEY", "")
@@ -51,7 +56,7 @@ def github_get(path, token=None):
     if token:
         headers["Authorization"] = f"token {token}"
     try:
-        status, body = api_get(url, headers)
+        _, body = api_get(url, headers)
         return json.loads(body.decode())
     except Exception as e:
         print(f"  GitHub error: {e}")
@@ -165,7 +170,7 @@ def analyze_repo(owner, repo, max_files=5):
     # Get file tree
     files = github_get_tree(owner, repo, token)
     if not files:
-        print(f"  ⚠️ No files found")
+        print("  ⚠️ No files found")
         return {"repo": f"{owner}/{repo}", "files_analyzed": 0, "tiles": 0, "accepted": 0}
 
     # Select important files

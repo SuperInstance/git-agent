@@ -8,21 +8,24 @@ serialization, promotion logic), and agent (lifecycle, task execution, planning)
 from __future__ import annotations
 
 import json
-import os
-import tempfile
-from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Any, Dict, List, Optional
-from unittest import mock
-
-import pytest
 
 # Ensure src is importable
 import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
+from git_agent.agent import (
+    Agent,
+    Observation,
+    Plan,
+    Task,
+    TaskPriority,
+)
 from git_agent.config import (
-    AgentConfig,
     ConfigError,
     LLMProviderConfig,
     from_dict,
@@ -30,6 +33,7 @@ from git_agent.config import (
     load_config_file,
 )
 from git_agent.vessel import (
+    STAGE_ORDER,
     CareerState,
     Domain,
     GrowthStage,
@@ -39,19 +43,7 @@ from git_agent.vessel import (
     WorklogEntry,
     check_promotion,
     next_stage,
-    STAGE_ORDER,
-    STAGE_THRESHOLDS,
 )
-from git_agent.agent import (
-    Agent,
-    GitHubClient,
-    LLMProvider,
-    Observation,
-    Plan,
-    Task,
-    TaskPriority,
-)
-
 
 # ===================================================================
 # Fixtures
@@ -103,7 +95,7 @@ class DummyLLM:
     def __init__(self, response: str = "test response"):
         self._response = response
         self.call_count = 0
-        self.last_messages: Optional[List[Dict[str, str]]] = None
+        self.last_messages: list[dict[str, str]] | None = None
 
     def complete(self, messages, temperature=None, max_tokens=None, **kwargs):
         self.call_count += 1
@@ -120,13 +112,13 @@ class DummyGitHub:
     """A minimal GitHub client for testing."""
 
     def __init__(self):
-        self.forks: List[str] = []
-        self.branches: List[str] = []
-        self.prs: List[Dict[str, Any]] = []
-        self.commits: List[Dict[str, Any]] = []
-        self.files: Dict[str, str] = {}
-        self.bottles: List[Dict[str, Any]] = []
-        self.cloned: List[str] = []
+        self.forks: list[str] = []
+        self.branches: list[str] = []
+        self.prs: list[dict[str, Any]] = []
+        self.commits: list[dict[str, Any]] = []
+        self.files: dict[str, str] = {}
+        self.bottles: list[dict[str, Any]] = []
+        self.cloned: list[str] = []
 
     def get_repo(self, owner, repo):
         return {"full_name": f"{owner}/{repo}", "private": False}
@@ -522,7 +514,7 @@ class TestVesselManager:
     def test_staleness_recent_state(self, minimal_vessel):
         """State updated recently should not be stale."""
         import datetime as _dt
-        now = _dt.datetime.now(_dt.timezone.utc).isoformat()
+        now = _dt.datetime.now(_dt.UTC).isoformat()
         minimal_vessel.state.last_updated = now
         assert minimal_vessel.is_stale() is False
 
@@ -613,7 +605,7 @@ class TestAgent:
 
     def test_observe_empty(self, vessel_dir):
         """Observe with no fleet data should return empty observation."""
-        agent, github, _ = self._make_agent(vessel_dir)
+        agent, _github, _ = self._make_agent(vessel_dir)
         agent.bootstrap()
         obs = agent.observe()
         assert isinstance(obs, Observation)
@@ -643,7 +635,7 @@ class TestAgent:
 
     def test_plan_generates_plan(self, vessel_dir):
         """Plan should produce a Plan object."""
-        agent, _, llm = self._make_agent(vessel_dir)
+        agent, _, _llm = self._make_agent(vessel_dir)
         agent.bootstrap()
         agent.observe()
         plan = agent.plan()
@@ -713,7 +705,7 @@ class TestAgent:
 
     def test_execute_task_success(self, vessel_dir):
         """Executing a valid task should create a branch and PR."""
-        agent, github, llm = self._make_agent(vessel_dir, llm_response=json.dumps({
+        agent, github, _llm = self._make_agent(vessel_dir, llm_response=json.dumps({
             "files": [{"path": "src/hello.py", "content": "print('hello')"}],
             "summary": "Added hello",
         }))
@@ -766,7 +758,7 @@ class TestAgent:
 
     def test_parallel_execution(self, vessel_dir):
         """execute_parallel should run multiple tasks and return results."""
-        agent, github, llm = self._make_agent(vessel_dir, llm_response=json.dumps({
+        agent, _github, _llm = self._make_agent(vessel_dir, llm_response=json.dumps({
             "files": [{"path": "f.txt", "content": "data"}],
             "summary": "done",
         }))

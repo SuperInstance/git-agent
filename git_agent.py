@@ -9,18 +9,15 @@ CI/CD, and spawns new git-agents when needed.
 from __future__ import annotations
 
 import json
-import os
-import shutil
 import subprocess
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
-from bootcamp import Bootcamp, Dojo, ExerciseType, Rank
-from narrator import Commit, CommitNarrator, CommitType, NarrativeStyle
+from bootcamp import Bootcamp, Dojo
+from narrator import CommitNarrator, CommitType, NarrativeStyle
 from workshop_template import LanguageStack, WorkshopConfig, WorkshopTemplate
-
 
 # ---------------------------------------------------------------------------
 # Data models
@@ -39,7 +36,7 @@ class WorkshopRegistration:
     metadata: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         if not self.registered_at:
             self.registered_at = now
         if not self.last_activity:
@@ -62,7 +59,7 @@ class PullRequest:
 
     def __post_init__(self) -> None:
         if not self.created_at:
-            self.created_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            self.created_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 @dataclass
@@ -142,7 +139,7 @@ class GitAgent:
         self,
         agent_id: str,
         repo_path: str,
-        metadata: Optional[dict[str, Any]] = None,
+        metadata: dict[str, Any] | None = None,
     ) -> WorkshopRegistration:
         """Register an agent's workshop with the fleet.
 
@@ -208,7 +205,7 @@ class GitAgent:
     def narrate_history(
         self,
         agent_id: str,
-        since: Optional[str] = None,
+        since: str | None = None,
         style: NarrativeStyle = NarrativeStyle.STORY,
     ) -> str:
         """Generate a narrative from an agent's commit history.
@@ -241,7 +238,7 @@ class GitAgent:
         narrative = self.narrator.generate_narrative(commits, style)
         return narrative.text
 
-    def _run_git_log(self, repo_path: str, since: Optional[str] = None) -> str:
+    def _run_git_log(self, repo_path: str, since: str | None = None) -> str:
         """Execute git log and return formatted output."""
         cmd = [
             "git", "log",
@@ -348,20 +345,20 @@ class GitAgent:
         commit_hash: str,
         agent_id: str,
         status: str = "pending",
-        test_results: Optional[dict[str, Any]] = None,
+        test_results: dict[str, Any] | None = None,
     ) -> BuildStatus:
         """Track a CI/CD build for a commit."""
         build = BuildStatus(
             commit_hash=commit_hash,
             agent_id=agent_id,
             status=status,
-            started_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            started_at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
             test_results=test_results or {},
         )
         self._builds.append(build)
 
         if status in ("passed", "failed", "cancelled"):
-            build.finished_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            build.finished_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         self._save_state()
         return build
@@ -376,7 +373,7 @@ class GitAgent:
         self,
         agent_id: str,
         workshop_path: str,
-        config: Optional[dict[str, Any]] = None,
+        config: dict[str, Any] | None = None,
     ) -> WorkshopConfig:
         """Create a new git-agent instance for a workshop.
 
@@ -498,7 +495,7 @@ class GitAgent:
                     "message": f"git reset failed: {result.stderr}",
                 }
 
-            workshop.last_activity = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            workshop.last_activity = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
             self._save_state()
 
             return {
@@ -561,13 +558,13 @@ class GitAgent:
 
     def daily_report(self) -> DailyReport:
         """Generate a daily fleet activity report."""
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        today = datetime.now(UTC).strftime("%Y-%m-%d")
         total_commits = 0
         active_agents = 0
         commit_breakdown: dict[str, int] = {}
         experiments_completed = 0
 
-        for agent_id, ws in self._workshops.items():
+        for _agent_id, ws in self._workshops.items():
             if ws.status in ("active", "deployed"):
                 active_agents += 1
 
@@ -694,7 +691,7 @@ class GitAgent:
                     metadata=ws_data.get("metadata", {}),
                 )
 
-            for num_str, pr_data in data.get("pull_requests", {}).items():
+            for _num_str, pr_data in data.get("pull_requests", {}).items():
                 pr = PullRequest(
                     number=pr_data["number"],
                     source_branch=pr_data["source_branch"],

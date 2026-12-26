@@ -66,6 +66,8 @@ git_agent = ["prompts/*", "onboarding/*"]
 [tool.ruff]
 target-version = "py311"
 line-length = 100
+
+[tool.ruff.lint]
 select = [
     "E",   # pycodestyle errors
     "W",   # pycodestyle warnings
@@ -80,9 +82,25 @@ select = [
 ignore = [
     "E501", # line too long (handled by formatter)
     "B008", # do not perform function calls in argument defaults
+    # RUF001 (ambiguous unicode in strings): this codebase writes typographic
+    # unicode on purpose -- "x" as a multiplication sign, "-" as an en dash in
+    # ranges, and icons such as "i" in CLI output. Rewriting them as
+    # look-alike ASCII would degrade the prose and the terminal output.
+    "RUF001",
+    # RUF002 (ambiguous unicode in docstrings): same reason as RUF001 -- the
+    # multiplication sign and en dash are used intentionally in the docs.
+    "RUF002",
 ]
 
-[tool.ruff.isort]
+[tool.ruff.lint.per-file-ignores]
+# The repository itself is named "git-agent", which is not a valid Python module
+# name. The legacy root-level __init__.py / __main__.py shims therefore inherit
+# that name and N999 fires on them. It cannot be fixed in code -- only by
+# renaming the repository -- so the rule is waived for those two files only.
+"__init__.py" = ["N999"]
+"__main__.py" = ["N999"]
+
+[tool.ruff.lint.isort]
 known-first-party = ["git_agent"]
 
 [tool.mypy]

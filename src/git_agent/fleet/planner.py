@@ -8,9 +8,7 @@ capabilities, detects dependencies, and generates execution order.
 from __future__ import annotations
 
 import logging
-import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Set
 
 from ..agent import Plan, Task, TaskPriority
 from .reader import FleetTask
@@ -57,8 +55,8 @@ class ScoredTask:
     task: FleetTask
     score: float
     skill_match: float = 0.0
-    dependencies: List[str] = field(default_factory=list)
-    blocked_by: List[str] = field(default_factory=list)
+    dependencies: list[str] = field(default_factory=list)
+    blocked_by: list[str] = field(default_factory=list)
     execution_order: int = 0
 
 
@@ -66,8 +64,8 @@ class ScoredTask:
 class AgentCapabilities:
     """An agent's capabilities for task matching."""
     name: str
-    skills: List[str] = field(default_factory=list)
-    domains: List[str] = field(default_factory=list)
+    skills: list[str] = field(default_factory=list)
+    domains: list[str] = field(default_factory=list)
     max_concurrent: int = 4
     current_load: int = 0
 
@@ -91,7 +89,7 @@ class FleetPlanner:
 
     def __init__(
         self,
-        agent_skills: Optional[List[str]] = None,
+        agent_skills: list[str] | None = None,
         agent_name: str = "agent",
         max_concurrent: int = 4,
     ) -> None:
@@ -117,9 +115,9 @@ class FleetPlanner:
         eff = EFFORT_WEIGHTS.get(task.effort, 2.0)
         return p * imp * eff
 
-    def score_all_tasks(self, tasks: List[FleetTask]) -> List[ScoredTask]:
+    def score_all_tasks(self, tasks: list[FleetTask]) -> list[ScoredTask]:
         """Score all tasks and return them sorted by score (highest first)."""
-        scored: List[ScoredTask] = []
+        scored: list[ScoredTask] = []
         for task in tasks:
             score = self.score_task(task)
             skill_match = self._compute_skill_match(task)
@@ -142,7 +140,7 @@ class FleetPlanner:
             return 0.0
 
         task_text = f"{task.task} {' '.join(task.skills)}".lower()
-        matched_skills: Set[str] = set()
+        matched_skills: set[str] = set()
 
         for skill in self.agent_capabilities.skills:
             skill_lower = skill.lower()
@@ -188,9 +186,9 @@ class FleetPlanner:
 
     def filter_compatible_tasks(
         self,
-        tasks: List[FleetTask],
+        tasks: list[FleetTask],
         min_score: float = 0.2,
-    ) -> List[FleetTask]:
+    ) -> list[FleetTask]:
         """Filter tasks to those compatible with the agent."""
         return [
             t for t in tasks
@@ -201,20 +199,20 @@ class FleetPlanner:
     # Dependencies
     # ------------------------------------------------------------------
 
-    def detect_dependencies(self, tasks: List[FleetTask]) -> Dict[str, List[str]]:
+    def detect_dependencies(self, tasks: list[FleetTask]) -> dict[str, list[str]]:
         """Detect dependencies between tasks based on repo and skill overlap.
 
         Returns a dict mapping task_id → list of dependency task_ids.
         """
-        deps: Dict[str, List[str]] = {}
+        deps: dict[str, list[str]] = {}
 
         # Group by repo
-        repo_tasks: Dict[str, List[FleetTask]] = {}
+        repo_tasks: dict[str, list[FleetTask]] = {}
         for t in tasks:
             repo_tasks.setdefault(t.repo, []).append(t)
 
         # Tasks in the same repo may have ordering dependencies
-        for repo, repo_task_list in repo_tasks.items():
+        for _repo, repo_task_list in repo_tasks.items():
             if len(repo_task_list) <= 1:
                 continue
 
@@ -230,9 +228,11 @@ class FleetPlanner:
                 task_deps = []
                 for dep_task in sorted_by_priority[:i]:
                     # Only add dependency if they share skills or the dep is critical
-                    if dep_task.priority in (TaskPriority.CRITICAL, TaskPriority.HIGH):
-                        if set(task.skills) & set(dep_task.skills) or not task.skills:
-                            task_deps.append(dep_task.id)
+                    if (
+                        dep_task.priority in (TaskPriority.CRITICAL, TaskPriority.HIGH)
+                        and (set(task.skills) & set(dep_task.skills) or not task.skills)
+                    ):
+                        task_deps.append(dep_task.id)
                 if task_deps:
                     deps[task.id] = task_deps
 
@@ -244,9 +244,9 @@ class FleetPlanner:
 
     def generate_execution_order(
         self,
-        tasks: List[FleetTask],
-        available_time: Optional[int] = None,
-    ) -> List[ScoredTask]:
+        tasks: list[FleetTask],
+        available_time: int | None = None,
+    ) -> list[ScoredTask]:
         """Generate an ordered execution plan.
 
         Considers:
@@ -286,17 +286,17 @@ class FleetPlanner:
 
     def _resolve_dependencies(
         self,
-        scored: List[ScoredTask],
-        deps: Dict[str, List[str]],
-    ) -> List[ScoredTask]:
+        scored: list[ScoredTask],
+        deps: dict[str, list[str]],
+    ) -> list[ScoredTask]:
         """Re-order scored tasks to respect dependencies.
 
         Uses a topological sort-like approach: tasks with dependencies
         are placed after their dependencies.
         """
         task_map = {st.task.id: st for st in scored}
-        visited: Set[str] = set()
-        ordered: List[ScoredTask] = []
+        visited: set[str] = set()
+        ordered: list[ScoredTask] = []
 
         def visit(task_id: str) -> None:
             if task_id in visited:
@@ -317,9 +317,9 @@ class FleetPlanner:
     # Convert to Plan
     # ------------------------------------------------------------------
 
-    def to_plan(self, scored: List[ScoredTask]) -> Plan:
+    def to_plan(self, scored: list[ScoredTask]) -> Plan:
         """Convert scored tasks into a Plan object for the Agent."""
-        tasks: List[Task] = []
+        tasks: list[Task] = []
         for st in scored:
             ft = st.task
             tasks.append(Task(
@@ -341,14 +341,14 @@ class FleetPlanner:
 
     def balance_workload(
         self,
-        tasks: List[FleetTask],
-        agents: List[AgentCapabilities],
-    ) -> Dict[str, List[FleetTask]]:
+        tasks: list[FleetTask],
+        agents: list[AgentCapabilities],
+    ) -> dict[str, list[FleetTask]]:
         """Distribute tasks across multiple agents based on skills and capacity.
 
         Returns a dict mapping agent name → list of assigned tasks.
         """
-        assignments: Dict[str, List[FleetTask]] = {a.name: [] for a in agents}
+        assignments: dict[str, list[FleetTask]] = {a.name: [] for a in agents}
         agent_loads = {a.name: 0 for a in agents}
 
         scored = self.score_all_tasks(tasks)

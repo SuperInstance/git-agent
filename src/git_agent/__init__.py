@@ -94,32 +94,29 @@ def create_provider(config) -> "LLMProvider":
         raise ProviderNotFoundError(
             f"Provider '{provider_name}' requires extra dependencies. "
             f"Install with: pip install git-agent[{provider_name}]. Error: {e}"
-        )
+        ) from e
 __all__ = [
-    # Agent
     "Agent",
+    "AgentConfig",
+    "ConfigError",
+    "Domain",
     "GitHubClient",
+    "GrowthStage",
+    "Identity",
     "LLMProvider",
+    "LLMProviderConfig",
     "Observation",
     "Plan",
     "Task",
     "TaskPriority",
-    # Config
-    "AgentConfig",
-    "ConfigError",
-    "LLMProviderConfig",
-    "from_dict",
-    "load_config",
-    "load_config_file",
-    # Vessel
-    "Domain",
-    "GrowthStage",
-    "Identity",
     "VesselManager",
     "VesselState",
     "WorklogEntry",
-    "check_promotion",
-    "next_stage",
-    "create_provider",
     "__version__",
+    "check_promotion",
+    "create_provider",
+    "from_dict",
+    "load_config",
+    "load_config_file",
+    "next_stage",
 ]

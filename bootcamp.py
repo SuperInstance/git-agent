@@ -9,13 +9,11 @@ practice, and master named patterns with spaced repetition.
 from __future__ import annotations
 
 import json
-import math
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from enum import Enum, IntEnum
+from datetime import UTC, datetime
+from enum import IntEnum, StrEnum
 from pathlib import Path
-from typing import Any, Optional
-
+from typing import Any
 
 # ---------------------------------------------------------------------------
 # Enums and constants
@@ -42,7 +40,7 @@ class Rank(IntEnum):
         return self.name
 
 
-class ExerciseType(str, Enum):
+class ExerciseType(StrEnum):
     """Types of exercises available in bootcamp."""
     CODING_CHALLENGE = "coding_challenge"
     DEBUG_CHALLENGE = "debug_challenge"
@@ -107,7 +105,7 @@ class ExerciseResult:
 
     def __post_init__(self) -> None:
         if not self.completed_at:
-            self.completed_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            self.completed_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 @dataclass
@@ -124,13 +122,13 @@ class Technique:
     next_review: str = ""
     mastered: bool = False
     created: str = ""
-    shared_from: Optional[str] = None  # agent name if learned via transfer
+    shared_from: str | None = None  # agent name if learned via transfer
 
     def __post_init__(self) -> None:
         if not self.created:
-            self.created = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            self.created = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         if not self.next_review:
-            self.next_review = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            self.next_review = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 @dataclass
@@ -141,7 +139,7 @@ class AgentProgress:
     xp: int = 0
     exercises_completed: list[str] = field(default_factory=list)
     exercises_failed: list[str] = field(default_factory=list)
-    current_exercise: Optional[str] = None
+    current_exercise: str | None = None
     review_schedule: list[dict[str, str]] = field(default_factory=list)
     enrolled: bool = False
     enrolled_at: str = ""
@@ -257,8 +255,8 @@ class Bootcamp:
         progress = AgentProgress(
             agent_name=agent_name,
             enrolled=True,
-            enrolled_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            last_active=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            enrolled_at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            last_active=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         )
         self._agents[agent_name] = progress
         self._save_progress(agent_name)
@@ -282,7 +280,7 @@ class Bootcamp:
             if ex.required_rank <= progress.rank and ex.name not in completed
         ]
 
-    def start_exercise(self, agent_name: str, exercise_name: str) -> Optional[Exercise]:
+    def start_exercise(self, agent_name: str, exercise_name: str) -> Exercise | None:
         """Start an exercise for an agent.
 
         Returns the Exercise if the agent can attempt it, None otherwise.
@@ -355,7 +353,7 @@ class Bootcamp:
         progress.xp += xp_earned
         progress.exercises_completed.append(exercise_name)
         progress.current_exercise = None
-        progress.last_active = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        progress.last_active = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         # Check for rank advancement
         self._check_rank_advancement(progress)
@@ -375,11 +373,11 @@ class Bootcamp:
             raise ValueError(f"Agent {agent_name!r} is not enrolled.")
 
         progress.exercises_failed.append(exercise_name)
-        progress.last_active = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        progress.last_active = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     # ---- Progress ---------------------------------------------------------
 
-    def get_progress(self, agent_name: str) -> Optional[AgentProgress]:
+    def get_progress(self, agent_name: str) -> AgentProgress | None:
         """Get an agent's current progress."""
         return self._agents.get(agent_name)
 
@@ -388,7 +386,7 @@ class Bootcamp:
         progress = self._agents.get(agent_name)
         return progress.rank if progress else Rank.NOVICE
 
-    def xp_to_next_rank(self, agent_name: str) -> Optional[int]:
+    def xp_to_next_rank(self, agent_name: str) -> int | None:
         """Return XP needed to reach the next rank, or None if already MASTER."""
         progress = self._agents.get(agent_name)
         if not progress or progress.rank == Rank.MASTER:
@@ -406,7 +404,7 @@ class Bootcamp:
                 return True
         return False
 
-    def _find_exercise(self, name: str) -> Optional[Exercise]:
+    def _find_exercise(self, name: str) -> Exercise | None:
         for ex in self._exercises:
             if ex.name == name:
                 return ex
@@ -436,7 +434,7 @@ class Bootcamp:
         filepath = self._progress_dir / f"{agent_name}.json"
         filepath.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
-    def load_progress(self, agent_name: str) -> Optional[AgentProgress]:
+    def load_progress(self, agent_name: str) -> AgentProgress | None:
         """Load agent progress from disk."""
         if not self._progress_dir:
             return self._agents.get(agent_name)
@@ -492,7 +490,7 @@ class Dojo:
         description: str,
         category: str = "general",
         difficulty: int = 1,
-        shared_from: Optional[str] = None,
+        shared_from: str | None = None,
     ) -> Technique:
         """Add a new technique to the dojo.
 
@@ -561,7 +559,7 @@ class Dojo:
         interval_days = _SPACED_INTERVALS[interval_index]
 
         from datetime import timedelta
-        next_review = datetime.now(timezone.utc) + timedelta(days=interval_days)
+        next_review = datetime.now(UTC) + timedelta(days=interval_days)
         technique.next_review = next_review.strftime("%Y-%m-%dT%H:%M:%SZ")
 
         # Check mastery
@@ -584,13 +582,13 @@ class Dojo:
 
     # ---- Queries ----------------------------------------------------------
 
-    def get_technique(self, name: str) -> Optional[Technique]:
+    def get_technique(self, name: str) -> Technique | None:
         """Retrieve a technique by name."""
         return self._techniques.get(name)
 
     def list_techniques(
         self,
-        category: Optional[str] = None,
+        category: str | None = None,
         mastered_only: bool = False,
     ) -> list[Technique]:
         """List techniques, optionally filtered."""
@@ -605,7 +603,7 @@ class Dojo:
 
     def get_review_queue(self) -> list[Technique]:
         """Return techniques that are due for review."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         queue: list[Technique] = []
         for technique in self._techniques.values():
             if technique.mastered:

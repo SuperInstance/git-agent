@@ -16,18 +16,18 @@ is exactly as trustworthy as the chain underneath it.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any
 
 FLAG_CELL = "vessel/flags"
 
 
-def _collect(emitter) -> Dict[str, Any]:
+def _collect(emitter) -> dict[str, Any]:
     lines = emitter.wal()
     identity = None
-    promotions: List = []
-    fences: List = []
-    skills: List = []
-    worklog_actions: List[str] = []
+    promotions: list = []
+    fences: list = []
+    skills: list = []
+    worklog_actions: list[str] = []
     receipts = {"judged": 0, "scores": [], "skipped": 0}
     flags = 0
     stage = None
@@ -68,7 +68,7 @@ def _collect(emitter) -> Dict[str, Any]:
             "lines": len(lines)}
 
 
-def render_state_json(emitter) -> Dict[str, Any]:
+def render_state_json(emitter) -> dict[str, Any]:
     c = _collect(emitter)
     return {"identity": c["identity"], "stage": c["stage"],
             "career": {"promotions": c["promotions"], "fences": c["fences"],
@@ -102,7 +102,7 @@ def render_state_md(emitter) -> str:
     out.append("")
     out.append("## Worklog")
     if c["worklog_actions"]:
-        counts: Dict[str, int] = {}
+        counts: dict[str, int] = {}
         for a in c["worklog_actions"]:
             counts[a] = counts.get(a, 0) + 1
         out.append(", ".join(f"{a} ×{n}" for a, n in counts.items()))

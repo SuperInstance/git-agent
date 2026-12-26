@@ -20,15 +20,11 @@ from __future__ import annotations
 
 import abc
 import logging
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 from typing import (
     Any,
-    AsyncIterator,
-    Callable,
-    Dict,
-    List,
-    Optional,
     Protocol,
     runtime_checkable,
 )
@@ -60,7 +56,7 @@ class ToolCall:
     name: str
     arguments: str  # JSON string
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
             "type": "function",
@@ -76,14 +72,14 @@ class ChatMessage:
     """A structured chat message."""
     role: str
     content: str
-    tool_calls: Optional[List[ToolCall]] = None
-    tool_call_id: Optional[str] = None
-    name: Optional[str] = None
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    tool_calls: list[ToolCall] | None = None
+    tool_call_id: str | None = None
+    name: str | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
 
-    def to_openai_dict(self) -> Dict[str, Any]:
+    def to_openai_dict(self) -> dict[str, Any]:
         """Convert to OpenAI-compatible message dict."""
-        d: Dict[str, Any] = {"role": self.role, "content": self.content}
+        d: dict[str, Any] = {"role": self.role, "content": self.content}
         if self.tool_calls:
             d["tool_calls"] = [tc.to_dict() for tc in self.tool_calls]
         if self.tool_call_id:
@@ -93,7 +89,7 @@ class ChatMessage:
         return d
 
     @classmethod
-    def from_openai_dict(cls, d: Dict[str, Any]) -> ChatMessage:
+    def from_openai_dict(cls, d: dict[str, Any]) -> ChatMessage:
         """Create from OpenAI-compatible message dict."""
         tool_calls = None
         if d.get("tool_calls"):
@@ -127,7 +123,7 @@ class ModelInfo:
     cost_per_1k_prompt_tokens: float = 0.0
     cost_per_1k_completion_tokens: float = 0.0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
             "provider": self.provider,
@@ -141,7 +137,7 @@ class ModelInfo:
         }
 
 
-class ProviderCapability(str, Enum):
+class ProviderCapability(StrEnum):
     """Capabilities a provider/model might have."""
     CHAT = "chat"
     CODE_GENERATION = "code_generation"
@@ -176,9 +172,9 @@ class LLMProvider(Protocol):
 
     def complete(
         self,
-        messages: List[Dict[str, str]],
-        temperature: Optional[float] = None,
-        max_tokens: Optional[int] = None,
+        messages: list[dict[str, str]],
+        temperature: float | None = None,
+        max_tokens: int | None = None,
         **kwargs: Any,
     ) -> str:
         """Generate a completion from a message list.
@@ -201,13 +197,13 @@ class LLMProvider(Protocol):
 
     async def acomplete(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         **kwargs: Any,
     ) -> str:
         """Async version of :meth:`complete`."""
         ...
 
-    def model_info(self) -> Dict[str, Any]:
+    def model_info(self) -> dict[str, Any]:
         """Return model metadata.
 
         Must include at minimum:
@@ -224,12 +220,12 @@ class ToolCapableProvider(LLMProvider, Protocol):
 
     def complete_with_tools(
         self,
-        messages: List[Dict[str, str]],
-        tools: List[Dict[str, Any]],
-        temperature: Optional[float] = None,
-        max_tokens: Optional[int] = None,
+        messages: list[dict[str, str]],
+        tools: list[dict[str, Any]],
+        temperature: float | None = None,
+        max_tokens: int | None = None,
         **kwargs: Any,
-    ) -> tuple[str, List[Dict[str, Any]]]:
+    ) -> tuple[str, list[dict[str, Any]]]:
         """Generate a completion that may invoke tools.
 
         Returns
@@ -241,10 +237,10 @@ class ToolCapableProvider(LLMProvider, Protocol):
 
     async def acomplete_with_tools(
         self,
-        messages: List[Dict[str, str]],
-        tools: List[Dict[str, Any]],
+        messages: list[dict[str, str]],
+        tools: list[dict[str, Any]],
         **kwargs: Any,
-    ) -> tuple[str, List[Dict[str, Any]]]:
+    ) -> tuple[str, list[dict[str, Any]]]:
         """Async version of :meth:`complete_with_tools`."""
         ...
 
@@ -255,7 +251,7 @@ class StreamingProvider(LLMProvider, Protocol):
 
     async def stream(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         **kwargs: Any,
     ) -> AsyncIterator[str]:
         """Stream tokens from the model.
@@ -297,9 +293,9 @@ class BaseLLMProvider(abc.ABC):
 
     def complete(
         self,
-        messages: List[Dict[str, str]],
-        temperature: Optional[float] = None,
-        max_tokens: Optional[int] = None,
+        messages: list[dict[str, str]],
+        temperature: float | None = None,
+        max_tokens: int | None = None,
         **kwargs: Any,
     ) -> str:
         """Synchronous completion."""
@@ -312,7 +308,7 @@ class BaseLLMProvider(abc.ABC):
 
     async def acomplete(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         **kwargs: Any,
     ) -> str:
         """Async completion."""
@@ -325,7 +321,7 @@ class BaseLLMProvider(abc.ABC):
             **{**self._extra, **kwargs},
         )
 
-    def model_info(self) -> Dict[str, Any]:
+    def model_info(self) -> dict[str, Any]:
         """Return model metadata dict."""
         return self._get_model_info().to_dict()
 
@@ -334,7 +330,7 @@ class BaseLLMProvider(abc.ABC):
     @abc.abstractmethod
     def _complete_sync(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         temperature: float,
         max_tokens: int,
         **kwargs: Any,
@@ -345,7 +341,7 @@ class BaseLLMProvider(abc.ABC):
     @abc.abstractmethod
     async def _complete_async(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         temperature: float,
         max_tokens: int,
         **kwargs: Any,
@@ -360,12 +356,12 @@ class BaseLLMProvider(abc.ABC):
 
     # -- Optional overrides -------------------------------------------------
 
-    def count_tokens(self, messages: List[Dict[str, str]]) -> int:
+    def count_tokens(self, messages: list[dict[str, str]]) -> int:
         """Rough token count estimation (4 chars ≈ 1 token)."""
         total_chars = sum(len(m.get("content", "")) for m in messages)
         return total_chars // 4
 
-    def validate_messages(self, messages: List[Dict[str, str]]) -> None:
+    def validate_messages(self, messages: list[dict[str, str]]) -> None:
         """Validate message format. Raises ValueError on bad input."""
         if not messages:
             raise ValueError("messages must be a non-empty list")
