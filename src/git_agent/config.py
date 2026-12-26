@@ -9,10 +9,9 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any
 
 try:
     import tomllib
@@ -37,13 +36,13 @@ class LLMProviderConfig:
     """Configuration for a single LLM provider."""
 
     name: str
-    api_key: Optional[str] = None
-    api_base: Optional[str] = None
-    model: Optional[str] = None
-    proxy_url: Optional[str] = None
+    api_key: str | None = None
+    api_base: str | None = None
+    model: str | None = None
+    proxy_url: str | None = None
     temperature: float = 0.7
     max_tokens: int = 4096
-    extra: Dict[str, Any] = field(default_factory=dict)
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -52,18 +51,18 @@ class AgentConfig:
 
     github_token: str
     llm_provider: str
-    llm_api_key: Optional[str] = None
-    llm_proxy_url: Optional[str] = None
-    llm_api_base: Optional[str] = None
-    llm_model: Optional[str] = None
+    llm_api_key: str | None = None
+    llm_proxy_url: str | None = None
+    llm_api_base: str | None = None
+    llm_model: str | None = None
     llm_temperature: float = 0.7
     llm_max_tokens: int = 4096
-    fleet_org: Optional[str] = None
-    vessel_repo: Optional[str] = None
+    fleet_org: str | None = None
+    vessel_repo: str | None = None
     max_parallel_agents: int = 4
-    work_hours: Optional[str] = None  # e.g. "9-17" or "always"
-    extra_llm_providers: Dict[str, LLMProviderConfig] = field(default_factory=dict)
-    extra: Dict[str, Any] = field(default_factory=dict)
+    work_hours: str | None = None  # e.g. "9-17" or "always"
+    extra_llm_providers: dict[str, LLMProviderConfig] = field(default_factory=dict)
+    extra: dict[str, Any] = field(default_factory=dict)
 
     # -- derived helpers --------------------------------------------------
 
@@ -110,7 +109,7 @@ _ENV_MAP = {
 }
 
 
-def _env_lookup(key: str) -> Optional[str]:
+def _env_lookup(key: str) -> str | None:
     """Look up a config key in environment variables.
 
     Checks both ``GIT_AGENT_<KEY>`` and bare ``<KEY>`` forms.
@@ -132,7 +131,7 @@ def _coerce(value: str, hint: type) -> Any:
     return value
 
 
-def _apply_env_overrides(raw: Dict[str, Any]) -> Dict[str, Any]:
+def _apply_env_overrides(raw: dict[str, Any]) -> dict[str, Any]:
     """Layer environment-variable overrides on top of *raw* dict."""
     merged = dict(raw)
     for key, env_name in _ENV_MAP.items():
@@ -146,19 +145,19 @@ def _apply_env_overrides(raw: Dict[str, Any]) -> Dict[str, Any]:
 # Parsers for different formats
 # ---------------------------------------------------------------------------
 
-def _load_yaml(path: Path) -> Dict[str, Any]:
+def _load_yaml(path: Path) -> dict[str, Any]:
     if yaml is None:
         raise ConfigError("PyYAML is required to load YAML config files.  pip install pyyaml")
-    with open(path, "r", encoding="utf-8") as fh:
+    with open(path, encoding="utf-8") as fh:
         return yaml.safe_load(fh) or {}
 
 
-def _load_json(path: Path) -> Dict[str, Any]:
-    with open(path, "r", encoding="utf-8") as fh:
+def _load_json(path: Path) -> dict[str, Any]:
+    with open(path, encoding="utf-8") as fh:
         return json.load(fh)
 
 
-def _load_toml(path: Path) -> Dict[str, Any]:
+def _load_toml(path: Path) -> dict[str, Any]:
     if tomllib is None:
         raise ConfigError("tomllib (Python >=3.11) or tomli is required for TOML config.  pip install tomli")
     with open(path, "rb") as fh:
@@ -179,7 +178,7 @@ _LOADERS = {
 }
 
 
-def load_config_file(path: Union[str, Path]) -> Dict[str, Any]:
+def load_config_file(path: str | Path) -> dict[str, Any]:
     """Load configuration from a file (YAML / JSON / TOML).
 
     The format is detected by file extension.
@@ -208,12 +207,12 @@ _REQUIRED_FIELDS = ("github_token", "llm_provider")
 _AT_LEAST_ONE = [("llm_api_key", "llm_proxy_url")]
 
 
-def _validate(raw: Dict[str, Any]) -> Dict[str, Any]:
+def _validate(raw: dict[str, Any]) -> dict[str, Any]:
     """Validate required config fields and return cleaned dict.
 
     Raises ``ConfigError`` on problems.
     """
-    missing: List[str] = []
+    missing: list[str] = []
     for key in _REQUIRED_FIELDS:
         if not raw.get(key):
             missing.append(key)
@@ -233,15 +232,19 @@ def _validate(raw: Dict[str, Any]) -> Dict[str, Any]:
         if int_key in raw and not isinstance(raw[int_key], int):
             try:
                 raw[int_key] = int(raw[int_key])
-            except (ValueError, TypeError):
-                raise ConfigError(f"Config key '{int_key}' must be an integer, got {raw[int_key]!r}")
+            except (ValueError, TypeError) as e:
+                raise ConfigError(
+                    f"Config key '{int_key}' must be an integer, got {raw[int_key]!r}"
+                ) from e
 
     for float_key in ("llm_temperature",):
         if float_key in raw and not isinstance(raw[float_key], float):
             try:
                 raw[float_key] = float(raw[float_key])
-            except (ValueError, TypeError):
-                raise ConfigError(f"Config key '{float_key}' must be a float, got {raw[float_key]!r}")
+            except (ValueError, TypeError) as e:
+                raise ConfigError(
+                    f"Config key '{float_key}' must be a float, got {raw[float_key]!r}"
+                ) from e
 
     return raw
 
@@ -250,8 +253,8 @@ def _validate(raw: Dict[str, Any]) -> Dict[str, Any]:
 # Extra LLM providers
 # ---------------------------------------------------------------------------
 
-def _parse_extra_providers(raw: Dict[str, Any]) -> Dict[str, LLMProviderConfig]:
-    providers: Dict[str, LLMProviderConfig] = {}
+def _parse_extra_providers(raw: dict[str, Any]) -> dict[str, LLMProviderConfig]:
+    providers: dict[str, LLMProviderConfig] = {}
     section = raw.get("llm_providers") or raw.get("extra_llm_providers") or {}
     if not isinstance(section, dict):
         return providers
@@ -278,7 +281,7 @@ def _parse_extra_providers(raw: Dict[str, Any]) -> Dict[str, LLMProviderConfig]:
 # Public entry points
 # ---------------------------------------------------------------------------
 
-def from_dict(raw: Dict[str, Any]) -> AgentConfig:
+def from_dict(raw: dict[str, Any]) -> AgentConfig:
     """Build an :class:`AgentConfig` from a plain dict (already validated)."""
     raw = _apply_env_overrides(raw)
     raw = _validate(raw)
@@ -305,7 +308,7 @@ def from_dict(raw: Dict[str, Any]) -> AgentConfig:
     )
 
 
-def load_config(path: Optional[Union[str, Path]] = None) -> AgentConfig:
+def load_config(path: str | Path | None = None) -> AgentConfig:
     """Load configuration from file, env vars, or both.
 
     * If *path* is given, load from that file first, then layer env overrides.
@@ -315,7 +318,7 @@ def load_config(path: Optional[Union[str, Path]] = None) -> AgentConfig:
 
     Raises :class:`ConfigError` on any problem.
     """
-    raw: Dict[str, Any] = {}
+    raw: dict[str, Any] = {}
 
     if path is not None:
         raw = load_config_file(path)

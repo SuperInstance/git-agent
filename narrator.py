@@ -10,15 +10,13 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
-from enum import Enum
-from typing import Optional
-
+from enum import StrEnum
 
 # ---------------------------------------------------------------------------
 # Data models
 # ---------------------------------------------------------------------------
 
-class CommitType(str, Enum):
+class CommitType(StrEnum):
     FEATURE = "feature"
     FIX = "fix"
     REFACTOR = "refactor"
@@ -30,7 +28,7 @@ class CommitType(str, Enum):
     UNKNOWN = "unknown"
 
 
-class NarrativeStyle(str, Enum):
+class NarrativeStyle(StrEnum):
     BRIEF = "brief"
     DETAILED = "detailed"
     TECHNICAL = "technical"
@@ -68,7 +66,7 @@ class Experiment:
     hypothesis: str
     attempts: int
     resolved: bool
-    resolution_commit: Optional[Commit] = None
+    resolution_commit: Commit | None = None
 
 
 @dataclass
@@ -259,7 +257,7 @@ class CommitNarrator:
 
     # ---- Pattern detection ------------------------------------------------
 
-    def detect_experiment(self, commit_sequence: list[Commit]) -> Optional[Experiment]:
+    def detect_experiment(self, commit_sequence: list[Commit]) -> Experiment | None:
         """Detect try/fail/succeed experimental patterns in a commit window.
 
         An experiment is a sequence where the agent tries something, encounters
@@ -270,7 +268,7 @@ class CommitNarrator:
 
         attempts: list[Commit] = []
         resolved = False
-        resolution_commit: Optional[Commit] = None
+        resolution_commit: Commit | None = None
 
         for commit in commit_sequence:
             msg_lower = commit.subject.lower()
@@ -282,11 +280,7 @@ class CommitNarrator:
                 resolved = True
                 resolution_commit = commit
                 attempts.append(commit)
-            elif is_experiment:
-                attempts.append(commit)
-            elif is_fix:
-                attempts.append(commit)
-            elif not resolved:
+            elif is_experiment or is_fix or not resolved:
                 attempts.append(commit)
 
         if len(attempts) < 2:
@@ -316,9 +310,7 @@ class CommitNarrator:
 
         for commit in commit_sequence:
             msg_lower = commit.subject.lower()
-            if commit.commit_type == CommitType.REFACTOR:
-                refactor_count += 1
-            elif any(w in msg_lower for w in ("refactor", "rename", "restructure", "reorg", "extract")):
+            if commit.commit_type == CommitType.REFACTOR or any(w in msg_lower for w in ("refactor", "rename", "restructure", "reorg", "extract")):
                 refactor_count += 1
             elif commit.commit_type == CommitType.FEATURE or any(
                 w in msg_lower for w in ("feat:", "add", "implement", "create", "introduce")

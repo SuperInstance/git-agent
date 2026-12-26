@@ -5,16 +5,16 @@ Provides tools for reading fleet state, planning tasks, executing
 work in parallel, inter-agent communication, and cross-repo research.
 """
 
-from .reader import FleetReader
-from .planner import FleetPlanner
-from .executor import TaskExecutor
 from .communicator import FleetCommunicator
+from .executor import TaskExecutor
+from .planner import FleetPlanner
+from .reader import FleetReader
 from .researcher import FleetResearcher
 
 __all__ = [
-    "FleetReader",
-    "FleetPlanner",
-    "TaskExecutor",
     "FleetCommunicator",
+    "FleetPlanner",
+    "FleetReader",
     "FleetResearcher",
+    "TaskExecutor",
 ]

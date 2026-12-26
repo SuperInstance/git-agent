@@ -13,28 +13,21 @@ Design principles:
 
 from __future__ import annotations
 
-import abc
-import asyncio
 import concurrent.futures
 import datetime
 import logging
 import re
-import subprocess
-import tempfile
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Protocol
+from typing import Any, Protocol
 
-from .config import AgentConfig, LLMProviderConfig
+from .config import AgentConfig
 from .vessel import (
-    Domain,
-    GrowthStage,
-    WorklogEntry,
     VesselManager,
     VesselState,
+    WorklogEntry,
     check_promotion,
-    next_stage,
 )
 
 logger = logging.getLogger(__name__)
@@ -49,9 +42,9 @@ class LLMProvider(Protocol):
 
     def complete(
         self,
-        messages: List[Dict[str, str]],
-        temperature: Optional[float] = None,
-        max_tokens: Optional[int] = None,
+        messages: list[dict[str, str]],
+        temperature: float | None = None,
+        max_tokens: int | None = None,
         **kwargs: Any,
     ) -> str:
         """Generate a completion from a message list.
@@ -74,7 +67,7 @@ class LLMProvider(Protocol):
 
     async def acomplete(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         **kwargs: Any,
     ) -> str:
         """Async version of :meth:`complete`."""
@@ -84,15 +77,15 @@ class LLMProvider(Protocol):
 class GitHubClient(Protocol):
     """Protocol for GitHub API clients."""
 
-    def get_repo(self, owner: str, repo: str) -> Dict[str, Any]:
+    def get_repo(self, owner: str, repo: str) -> dict[str, Any]:
         """Get repository metadata."""
         ...
 
-    def fork_repo(self, owner: str, repo: str) -> Dict[str, Any]:
+    def fork_repo(self, owner: str, repo: str) -> dict[str, Any]:
         """Fork a repository."""
         ...
 
-    def create_branch(self, owner: str, repo: str, branch: str, from_branch: str = "main") -> Dict[str, Any]:
+    def create_branch(self, owner: str, repo: str, branch: str, from_branch: str = "main") -> dict[str, Any]:
         """Create a new branch."""
         ...
 
@@ -104,7 +97,7 @@ class GitHubClient(Protocol):
         body: str,
         head: str,
         base: str = "main",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Create a pull request."""
         ...
 
@@ -116,24 +109,24 @@ class GitHubClient(Protocol):
         content: str,
         message: str,
         branch: str,
-        sha: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        sha: str | None = None,
+    ) -> dict[str, Any]:
         """Create or update a file in a repo."""
         ...
 
-    def get_file(self, owner: str, repo: str, path: str, ref: Optional[str] = None) -> Dict[str, Any]:
+    def get_file(self, owner: str, repo: str, path: str, ref: str | None = None) -> dict[str, Any]:
         """Get file contents."""
         ...
 
-    def list_issues(self, owner: str, repo: str, state: str = "open") -> List[Dict[str, Any]]:
+    def list_issues(self, owner: str, repo: str, state: str = "open") -> list[dict[str, Any]]:
         """List issues / PRs."""
         ...
 
-    def get_file_contents(self, owner: str, repo: str, path: str) -> Optional[str]:
+    def get_file_contents(self, owner: str, repo: str, path: str) -> str | None:
         """Get decoded file contents as string, or None if not found."""
         ...
 
-    def list_commits(self, owner: str, repo: str, per_page: int = 10) -> List[Dict[str, Any]]:
+    def list_commits(self, owner: str, repo: str, per_page: int = 10) -> list[dict[str, Any]]:
         """List recent commits."""
         ...
 
@@ -142,21 +135,21 @@ class GitHubClient(Protocol):
         owner: str,
         repo: str,
         branch: str,
-        files: List[Dict[str, str]],
+        files: list[dict[str, str]],
         message: str,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Push multiple files in a single commit."""
         ...
 
-    def clone(self, url: str, path: Path, branch: Optional[str] = None) -> Path:
+    def clone(self, url: str, path: Path, branch: str | None = None) -> Path:
         """Clone a repo to a local path. Returns the path."""
         ...
 
-    def get_bottles(self, owner: str, repo: str) -> List[Dict[str, Any]]:
+    def get_bottles(self, owner: str, repo: str) -> list[dict[str, Any]]:
         """List 'bottles' (messages) from a fleet repo."""
         ...
 
-    def push_bottle(self, owner: str, repo: str, content: str, title: str = "") -> Dict[str, Any]:
+    def push_bottle(self, owner: str, repo: str, content: str, title: str = "") -> dict[str, Any]:
         """Push a new bottle (message) to a fleet repo."""
         ...
 
@@ -165,7 +158,7 @@ class GitHubClient(Protocol):
 # Task model
 # ---------------------------------------------------------------------------
 
-class TaskPriority(str, Enum):
+class TaskPriority(StrEnum):
     CRITICAL = "critical"
     HIGH = "high"
     MEDIUM = "medium"
@@ -179,13 +172,13 @@ class Task:
     id: str
     description: str
     priority: TaskPriority = TaskPriority.MEDIUM
-    repo: Optional[str] = None         # "owner/repo"
+    repo: str | None = None         # "owner/repo"
     action: str = "implement"          # implement, fix, review, document, refactor
-    branch_name: Optional[str] = None
+    branch_name: str | None = None
     context: str = ""                  # Additional context / instructions
     effort_estimate: str = "medium"    # low, medium, high
     impact_estimate: str = "medium"    # low, medium, high
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
     status: str = "pending"            # pending, in_progress, completed, failed
 
     @property
@@ -209,7 +202,7 @@ class Task:
 @dataclass
 class Plan:
     """A prioritized plan of tasks."""
-    tasks: List[Task] = field(default_factory=list)
+    tasks: list[Task] = field(default_factory=list)
     reasoning: str = ""
     created_at: str = ""
 
@@ -225,11 +218,11 @@ class Plan:
 @dataclass
 class Observation:
     """Snapshot of the fleet/world state."""
-    bottles: List[Dict[str, Any]] = field(default_factory=list)
-    open_tasks: List[Task] = field(default_factory=list)
-    recent_commits: List[Dict[str, Any]] = field(default_factory=list)
-    fleet_status: Dict[str, Any] = field(default_factory=dict)
-    vessel_state: Optional[VesselState] = None
+    bottles: list[dict[str, Any]] = field(default_factory=list)
+    open_tasks: list[Task] = field(default_factory=list)
+    recent_commits: list[dict[str, Any]] = field(default_factory=list)
+    fleet_status: dict[str, Any] = field(default_factory=dict)
+    vessel_state: VesselState | None = None
     notes: str = ""
 
 
@@ -260,15 +253,15 @@ class Agent:
         config: AgentConfig,
         llm: LLMProvider,
         github: GitHubClient,
-        vessel: Optional[VesselManager] = None,
+        vessel: VesselManager | None = None,
     ) -> None:
         self.config = config
         self.llm = llm
         self.github = github
         self.vessel = vessel or VesselManager(config=config)
-        self._observation: Optional[Observation] = None
-        self._plan: Optional[Plan] = None
-        self._session_start: Optional[str] = None
+        self._observation: Observation | None = None
+        self._plan: Plan | None = None
+        self._session_start: str | None = None
         self._logger = logging.getLogger(f"{__name__}.{self.config.vessel_repo or 'agent'}")
 
     # ===================================================================
@@ -280,7 +273,7 @@ class Agent:
 
         If the vessel repo already exists locally, just loads state.
         """
-        self._session_start = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        self._session_start = datetime.datetime.now(datetime.UTC).isoformat()
         self._logger.info("Bootstrapping agent %s …", self.config.vessel_repo or "(no vessel repo)")
 
         # Ensure vessel dir
@@ -303,7 +296,7 @@ class Agent:
 
         # If fresh vessel, record introduction
         if not state.last_updated:
-            now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            now = datetime.datetime.now(datetime.UTC).isoformat()
             self.vessel.add_worklog_entry(WorklogEntry(
                 timestamp=now,
                 action="bootstrapped",
@@ -373,7 +366,7 @@ class Agent:
         self._logger.info("Planning …")
 
         # Gather tasks from observation
-        tasks: List[Task] = []
+        tasks: list[Task] = []
         if self._observation:
             tasks = list(self._observation.open_tasks)
 
@@ -384,7 +377,7 @@ class Agent:
         plan = Plan(
             tasks=tasks,
             reasoning="",
-            created_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            created_at=datetime.datetime.now(datetime.UTC).isoformat(),
         )
 
         # Ask LLM to help prioritize
@@ -411,7 +404,7 @@ class Agent:
         """
         self._logger.info("Executing task: %s", task.description[:80])
         task.status = "in_progress"
-        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        now = datetime.datetime.now(datetime.UTC).isoformat()
 
         try:
             if not task.repo or "/" not in task.repo:
@@ -478,7 +471,7 @@ class Agent:
             ))
             return False
 
-    def execute_parallel(self, tasks: List[Task], max_workers: Optional[int] = None) -> Dict[str, bool]:
+    def execute_parallel(self, tasks: list[Task], max_workers: int | None = None) -> dict[str, bool]:
         """Execute multiple tasks in parallel using a thread pool.
 
         Returns a dict mapping task.id → success (bool).
@@ -489,7 +482,7 @@ class Agent:
         # Limit to configured max
         tasks_to_run = tasks[:workers]
 
-        results: Dict[str, bool] = {}
+        results: dict[str, bool] = {}
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as executor:
             future_map = {
                 executor.submit(self.execute_task, t): t
@@ -505,13 +498,13 @@ class Agent:
 
         return results
 
-    def push_bottle(self, content: str, title: str = "") -> Dict[str, Any]:
+    def push_bottle(self, content: str, title: str = "") -> dict[str, Any]:
         """Send a message to the fleet via a 'bottle'."""
         if not self.config.fleet_org:
             self._logger.warning("No fleet_org configured, cannot push bottle.")
             return {"status": "skipped", "reason": "no fleet_org"}
 
-        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        now = datetime.datetime.now(datetime.UTC).isoformat()
         agent_name = self.vessel.state.identity.name
         bottle_title = title or f"Message from {agent_name}"
         bottle_content = (
@@ -544,7 +537,7 @@ class Agent:
         Returns a reflection summary string.
         """
         self._logger.info("Reflecting on session …")
-        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        now = datetime.datetime.now(datetime.UTC).isoformat()
         state = self.vessel.state
 
         # Update session count
@@ -618,7 +611,7 @@ class Agent:
         self.bootstrap()
 
         # Observe
-        obs = self.observe()
+        self.observe()
 
         # Plan
         plan = self.plan()
@@ -649,9 +642,9 @@ class Agent:
     # Private helpers
     # ===================================================================
 
-    def _get_repos_to_observe(self) -> List[str]:
+    def _get_repos_to_observe(self) -> list[str]:
         """Determine which repos to observe based on config and state."""
-        repos: List[str] = []
+        repos: list[str] = []
         if self.config.vessel_repo and "/" in self.config.vessel_repo:
             repos.append(self.config.vessel_repo)
         # Add repos from current tasks
@@ -661,14 +654,14 @@ class Agent:
                     repos.append(t)
         return list(dict.fromkeys(repos))  # deduplicate preserving order
 
-    def _parse_tasks_md(self, content: str, repo: str) -> List[Task]:
+    def _parse_tasks_md(self, content: str, repo: str) -> list[Task]:
         """Parse a TASKS.md file into Task objects.
 
         Expected format:
             - [ ] Task description | priority:high | effort:low
             - [x] Already done task
         """
-        tasks: List[Task] = []
+        tasks: list[Task] = []
         task_counter = 0
         for line in content.splitlines():
             line = line.strip()
@@ -735,7 +728,7 @@ class Agent:
         slug = re.sub(r"[^a-z0-9]+", "-", task.description.lower())[:40].strip("-")
         return f"agent/{slug}"
 
-    def _ask_llm_for_tasks(self) -> List[Task]:
+    def _ask_llm_for_tasks(self) -> list[Task]:
         """Ask the LLM to suggest tasks based on the agent's current context."""
         try:
             response = self.llm.complete([
@@ -756,7 +749,7 @@ class Agent:
             self._logger.warning("LLM task generation failed: %s", exc)
             return []
 
-    def _ask_llm_to_prioritize(self, tasks: List[Task], obs: Observation) -> str:
+    def _ask_llm_to_prioritize(self, tasks: list[Task], obs: Observation) -> str:
         """Ask the LLM to reason about task priorities."""
         task_descriptions = "\n".join(
             f"- [{t.priority.value}] {t.description} (effort: {t.effort_estimate}, impact: {t.impact_estimate})"
@@ -778,7 +771,7 @@ class Agent:
         ])
         return response
 
-    def _ask_llm_to_implement(self, task: Task) -> Optional[Dict[str, Any]]:
+    def _ask_llm_to_implement(self, task: Task) -> dict[str, Any] | None:
         """Ask the LLM to generate implementation details for a task."""
         try:
             response = self.llm.complete([
@@ -807,10 +800,10 @@ class Agent:
             return None
 
     def _parse_implementation_to_files(
-        self, implementation: Dict[str, Any], task: Task
-    ) -> List[Dict[str, str]]:
+        self, implementation: dict[str, Any], task: Task
+    ) -> list[dict[str, str]]:
         """Parse LLM implementation output into file dicts for the GitHub API."""
-        files: List[Dict[str, str]] = []
+        files: list[dict[str, str]] = []
         raw_files = implementation.get("files", [])
         if isinstance(raw_files, list):
             for f in raw_files:

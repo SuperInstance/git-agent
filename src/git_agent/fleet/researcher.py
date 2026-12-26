@@ -14,8 +14,8 @@ import logging
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Set, Tuple
+from datetime import UTC, datetime
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -25,10 +25,10 @@ class DependencyNode:
     """A node in the dependency graph."""
     name: str
     repo: str
-    deps: List[str] = field(default_factory=list)
-    dependents: List[str] = field(default_factory=list)
+    deps: list[str] = field(default_factory=list)
+    dependents: list[str] = field(default_factory=list)
     language: str = ""
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -36,7 +36,7 @@ class IntegrationOpportunity:
     """A potential integration between repos."""
     repo_a: str
     repo_b: str
-    shared_deps: List[str] = field(default_factory=list)
+    shared_deps: list[str] = field(default_factory=list)
     shared_language: str = ""
     description: str = ""
     impact: str = "medium"  # low, medium, high
@@ -48,7 +48,7 @@ class ResearchFinding:
     category: str
     title: str
     description: str
-    repos: List[str] = field(default_factory=list)
+    repos: list[str] = field(default_factory=list)
     impact: str = "medium"
     recommendation: str = ""
 
@@ -59,8 +59,8 @@ class ResearchReport:
     title: str
     generated_at: str = ""
     repos_analyzed: int = 0
-    findings: List[ResearchFinding] = field(default_factory=list)
-    integrations: List[IntegrationOpportunity] = field(default_factory=list)
+    findings: list[ResearchFinding] = field(default_factory=list)
+    integrations: list[IntegrationOpportunity] = field(default_factory=list)
     dependency_graph_summary: str = ""
 
     def to_markdown(self) -> str:
@@ -123,8 +123,8 @@ class FleetResearcher:
     # ------------------------------------------------------------------
 
     def analyze_repos(
-        self, repos: Optional[List[str]] = None, max_repos: int = 20
-    ) -> Dict[str, Dict[str, Any]]:
+        self, repos: list[str] | None = None, max_repos: int = 20
+    ) -> dict[str, dict[str, Any]]:
         """Analyze multiple repos for patterns and metadata.
 
         Parameters
@@ -143,7 +143,7 @@ class FleetResearcher:
             repos = [r.get("full_name", "") for r in raw_repos if r.get("full_name")]
 
         repos = repos[:max_repos]
-        analysis: Dict[str, Dict[str, Any]] = {}
+        analysis: dict[str, dict[str, Any]] = {}
 
         for repo_full in repos:
             if "/" not in repo_full:
@@ -151,7 +151,7 @@ class FleetResearcher:
             owner, repo = repo_full.split("/", 1)
 
             try:
-                repo_data: Dict[str, Any] = {
+                repo_data: dict[str, Any] = {
                     "name": repo_full,
                     "language": "",
                     "files": [],
@@ -223,9 +223,9 @@ class FleetResearcher:
 
         return analysis
 
-    def _extract_dependencies(self, content: str, dep_type: str) -> List[str]:
+    def _extract_dependencies(self, content: str, dep_type: str) -> list[str]:
         """Extract dependency names from a dependency file."""
-        deps: List[str] = []
+        deps: list[str] = []
 
         if dep_type == "pip":
             for line in content.splitlines():
@@ -278,15 +278,14 @@ class FleetResearcher:
     # ------------------------------------------------------------------
 
     def find_integrations(
-        self, analysis: Dict[str, Dict[str, Any]]
-    ) -> List[IntegrationOpportunity]:
+        self, analysis: dict[str, dict[str, Any]]
+    ) -> list[IntegrationOpportunity]:
         """Find integration opportunities between repos."""
-        opportunities: List[IntegrationOpportunity] = []
-        repo_list = list(analysis.keys())
+        opportunities: list[IntegrationOpportunity] = []
 
         # Build dependency map
-        dep_map: Dict[str, Set[str]] = {}
-        lang_map: Dict[str, List[str]] = defaultdict(list)
+        dep_map: dict[str, set[str]] = {}
+        lang_map: dict[str, list[str]] = defaultdict(list)
 
         for repo, data in analysis.items():
             if "error" in data:
@@ -337,14 +336,14 @@ class FleetResearcher:
     # ------------------------------------------------------------------
 
     def build_dependency_graph(
-        self, analysis: Dict[str, Dict[str, Any]]
-    ) -> Dict[str, DependencyNode]:
+        self, analysis: dict[str, dict[str, Any]]
+    ) -> dict[str, DependencyNode]:
         """Build a dependency graph across repos.
 
         Returns a dict mapping repo name → DependencyNode.
         """
-        graph: Dict[str, DependencyNode] = {}
-        dep_to_repos: Dict[str, List[str]] = defaultdict(list)
+        graph: dict[str, DependencyNode] = {}
+        dep_to_repos: dict[str, list[str]] = defaultdict(list)
 
         # Build initial nodes
         for repo, data in analysis.items():
@@ -365,7 +364,7 @@ class FleetResearcher:
                 dep_to_repos[dep].append(repo)
 
         # Link dependents
-        for dep, repos in dep_to_repos.items():
+        for repos in dep_to_repos.values():
             for repo_a in repos:
                 for repo_b in repos:
                     if repo_a != repo_b and repo_b not in graph[repo_a].dependents:
@@ -374,7 +373,7 @@ class FleetResearcher:
         return graph
 
     def summarize_dependency_graph(
-        self, graph: Dict[str, DependencyNode]
+        self, graph: dict[str, DependencyNode]
     ) -> str:
         """Generate a text summary of the dependency graph."""
         if not graph:
@@ -383,7 +382,7 @@ class FleetResearcher:
         lines = ["### Most Shared Dependencies\n"]
 
         # Count dep usage
-        dep_count: Dict[str, int] = defaultdict(int)
+        dep_count: dict[str, int] = defaultdict(int)
         for node in graph.values():
             for dep in node.deps:
                 dep_count[dep] += 1
@@ -394,7 +393,7 @@ class FleetResearcher:
             lines.append(f"- **{dep}**: used in {count} repo(s)")
 
         # Language distribution
-        lang_count: Dict[str, int] = defaultdict(int)
+        lang_count: dict[str, int] = defaultdict(int)
         for node in graph.values():
             if node.language:
                 lang_count[node.language] += 1
@@ -407,7 +406,6 @@ class FleetResearcher:
         # Repo connectivity
         lines.append("\n### Repo Connectivity\n")
         for name, node in sorted(graph.items()):
-            conn = len(node.dependents) + len(node.deps)
             lines.append(f"- `{name}`: {len(node.deps)} deps, {len(node.dependents)} dependents, language={node.language or 'N/A'}")
 
         return "\n".join(lines)
@@ -418,7 +416,7 @@ class FleetResearcher:
 
     def generate_report(
         self,
-        repos: Optional[List[str]] = None,
+        repos: list[str] | None = None,
         title: str = "Fleet Research Report",
     ) -> ResearchReport:
         """Generate a comprehensive research report.
@@ -435,7 +433,7 @@ class FleetResearcher:
 
         report = ResearchReport(
             title=title,
-            generated_at=datetime.now(timezone.utc).isoformat(),
+            generated_at=datetime.now(UTC).isoformat(),
             repos_analyzed=len(analysis),
             findings=findings,
             integrations=integrations,
@@ -446,12 +444,12 @@ class FleetResearcher:
 
     def _generate_findings(
         self,
-        analysis: Dict[str, Dict[str, Any]],
-        integrations: List[IntegrationOpportunity],
-        graph: Dict[str, DependencyNode],
-    ) -> List[ResearchFinding]:
+        analysis: dict[str, dict[str, Any]],
+        integrations: list[IntegrationOpportunity],
+        graph: dict[str, DependencyNode],
+    ) -> list[ResearchFinding]:
         """Generate research findings from analysis data."""
-        findings: List[ResearchFinding] = []
+        findings: list[ResearchFinding] = []
 
         # Finding: repos without tests
         untested = [

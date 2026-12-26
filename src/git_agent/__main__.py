@@ -11,7 +11,6 @@ Usage:
 """
 
 import argparse
-import asyncio
 import logging
 import os
 import sys
@@ -48,8 +47,9 @@ def find_config() -> str:
 
 def cmd_bootstrap(args):
     """Run first-time bootstrap."""
-    from git_agent.config import AgentConfig
-    from git_agent.vessel import VesselManager
+    from git_agent import create_provider
+    from git_agent.agent import Agent
+    from git_agent.config import load_config
     from git_agent.github.client import GitHubAPIClient
 
     config_path = find_config()
@@ -61,22 +61,22 @@ def cmd_bootstrap(args):
         )
         sys.exit(1)
 
-    config = AgentConfig.load(config_path)
-    logger.info("Bootstrapping agent %s...", config.agent_name)
+    config = load_config(config_path)
+    logger.info("Bootstrapping agent %s...", config.vessel_repo or "(no vessel repo)")
 
     gh = GitHubAPIClient(token=config.github_token)
-    vessel = VesselManager(
-        gh_client=gh,
-        vessel_repo=config.vessel_repo,
-        agent_name=config.agent_name,
+    agent = Agent(
+        config=config,
+        llm=create_provider(config),
+        github=gh,
     )
-    vessel.bootstrap()
-    logger.info("Bootstrap complete. Vessel initialized at %s", vessel.vessel_path)
+    agent.bootstrap()
+    logger.info("Bootstrap complete. Vessel initialized at %s", agent.vessel.vessel_dir)
 
 
 def cmd_observe(args):
     """Observe fleet state without executing."""
-    from git_agent.config import AgentConfig
+    from git_agent.config import load_config
     from git_agent.fleet.reader import FleetReader
     from git_agent.github.client import GitHubAPIClient
 
@@ -85,10 +85,10 @@ def cmd_observe(args):
         logger.error("No configuration found.")
         sys.exit(1)
 
-    config = AgentConfig.load(config_path)
+    config = load_config(config_path)
     gh = GitHubAPIClient(token=config.github_token)
 
-    reader = FleetReader(gh_client=gh, fleet_org=config.fleet_org)
+    reader = FleetReader(gh, config.fleet_org or "")
 
     logger.info("Observing fleet state for org: %s", config.fleet_org or "(user repos)")
 
@@ -96,27 +96,26 @@ def cmd_observe(args):
     tasks = reader.read_tasks()
     logger.info("Found %d open tasks", len(tasks))
     for task in tasks[:10]:
-        logger.info("  [%s] %s — %s (priority: %s)", task.id, task.repo, task.title, task.priority)
+        logger.info("  [%s] %s — %s (priority: %s)", task.id, task.repo, task.task, task.priority)
 
     # Read bottles
     bottles = reader.read_bottles()
     logger.info("Found %d bottles", len(bottles))
     for bottle in bottles[:5]:
-        logger.info("  From %s: %s", bottle.get("from", "?"), bottle.get("subject", "?")[:60])
+        logger.info("  From %s: %s", bottle.sender or "?", bottle.content[:60])
 
     # Read fleet status
     fleet = reader.read_fleet_status()
-    if fleet:
-        logger.info("Active vessels: %d", len(fleet.get("vessels", [])))
+    logger.info("Active vessels: %d", len(fleet.agents))
 
     logger.info("Observation complete.")
 
 
 def cmd_plan(args):
     """Plan tasks without executing (dry run)."""
-    from git_agent.config import AgentConfig
-    from git_agent.fleet.reader import FleetReader
+    from git_agent.config import load_config
     from git_agent.fleet.planner import FleetPlanner
+    from git_agent.fleet.reader import FleetReader
     from git_agent.github.client import GitHubAPIClient
 
     config_path = find_config()
@@ -124,37 +123,35 @@ def cmd_plan(args):
         logger.error("No configuration found.")
         sys.exit(1)
 
-    config = AgentConfig.load(config_path)
+    config = load_config(config_path)
     gh = GitHubAPIClient(token=config.github_token)
 
-    reader = FleetReader(gh_client=gh, fleet_org=config.fleet_org)
-    planner = FleetPlanner(reader=reader)
+    reader = FleetReader(gh, config.fleet_org or "")
+    planner = FleetPlanner()
 
-    plan = planner.create_plan(max_tasks=args.max_tasks)
-    logger.info("Generated plan with %d tasks:", len(plan.tasks))
-    for task in plan.tasks:
+    scored = planner.score_all_tasks(reader.read_tasks())[: args.max_tasks]
+    logger.info("Generated plan with %d tasks:", len(scored))
+    for st in scored:
         logger.info(
             "  [%s] %s — %s (score: %.1f, repo: %s)",
-            task.id,
-            task.title,
-            task.action,
-            task.score,
-            task.repo,
+            st.task.id,
+            st.task.task,
+            st.task.priority,
+            st.score,
+            st.task.repo,
         )
 
-    if plan.execution_order:
-        logger.info("Execution order: %s", " → ".join(t.id for t in plan.execution_order))
+    order = planner.generate_execution_order(scored)
+    if order:
+        logger.info("Execution order: %s", " → ".join(s.task.id for s in order))
 
 
 def cmd_run(args):
     """Run full autonomous agent session."""
-    from git_agent.config import AgentConfig
+    from git_agent import create_provider
     from git_agent.agent import Agent
-    from git_agent.llm import create_provider
+    from git_agent.config import load_config
     from git_agent.github.client import GitHubAPIClient
-    from git_agent.fleet.reader import FleetReader
-    from git_agent.fleet.executor import TaskExecutor
-    from git_agent.fleet.communicator import FleetCommunicator
     from git_agent.vessel import VesselManager
 
     config_path = find_config()
@@ -165,44 +162,41 @@ def cmd_run(args):
         )
         sys.exit(1)
 
-    config = AgentConfig.load(config_path)
-    logger.info("Starting agent session as %s", config.agent_name)
+    config = load_config(config_path)
+    logger.info("Starting agent session for %s", config.vessel_repo or "(no vessel repo)")
     logger.info("LLM provider: %s (model: %s)", config.llm_provider, config.llm_model)
 
     # Create dependencies
-    llm = create_provider(config)
     gh = GitHubAPIClient(token=config.github_token)
-    reader = FleetReader(gh_client=gh, fleet_org=config.fleet_org)
-    communicator = FleetCommunicator(gh_client=gh, fleet_org=config.fleet_org)
-    vessel = VesselManager(
-        gh_client=gh,
-        vessel_repo=config.vessel_repo,
-        agent_name=config.agent_name,
-    )
-    executor = TaskExecutor(
-        gh_client=gh,
-        llm=llm,
-        work_dir=args.work_dir,
-    )
-
-    # Create and run agent
-    agent = Agent(
-        config=config,
-        llm=llm,
-        gh_client=gh,
-        reader=reader,
-        planner=None,  # Uses default
-        executor=executor,
-        communicator=communicator,
-        vessel=vessel,
-    )
+    vessel = VesselManager(config=config)
 
     try:
-        agent.run(
-            max_tasks=args.max_tasks,
-            max_rounds=args.max_rounds,
-            dry_run=args.dry_run,
+        # Create and run agent
+        agent = Agent(
+            config=config,
+            llm=create_provider(config),
+            github=gh,
+            vessel=vessel,
         )
+        for round_no in range(1, args.max_rounds + 1):
+            if args.dry_run:
+                agent.observe()
+                plan = agent.plan()
+                logger.info(
+                    "Round %d: planned %d tasks (dry run — nothing executed)",
+                    round_no,
+                    len(plan.tasks),
+                )
+                for task in plan.tasks[: args.max_tasks]:
+                    logger.info(
+                        "  [%s] %s (priority: %s)",
+                        task.id,
+                        task.description,
+                        task.priority,
+                    )
+                continue
+            logger.info("Round %d/%d", round_no, args.max_rounds)
+            agent.run(max_tasks=args.max_tasks)
     except KeyboardInterrupt:
         logger.info("Agent interrupted by user. Saving state...")
         agent.reflect()

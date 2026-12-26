@@ -16,9 +16,12 @@ Usage:
   python3 plato_librarian.py cross-reference
 """
 
-import json, urllib.request, sys, os, re, argparse, hashlib
+import argparse
+import hashlib
+import json
+import re
+import urllib.request
 from collections import defaultdict
-from typing import Dict, List
 
 PLATO_URL = "http://localhost:8847"
 
@@ -42,7 +45,7 @@ def get_room_tiles(room):
     try:
         data = plato_get(f"/room/{room}")
         return data.get("tiles", [])
-    except:
+    except Exception:
         return []
 
 def tile_hash(tile):
@@ -59,10 +62,10 @@ def audit_room(room):
 
     issues = []
     hashes = {}
-    
+
     for tile in tiles:
         h = tile_hash(tile)
-        
+
         # Check for duplicates
         if h in hashes:
             issues.append({
@@ -71,7 +74,7 @@ def audit_room(room):
                 "duplicate_of": hashes[h][:60]
             })
         hashes[h] = tile.get("question", "")
-        
+
         # Check quality
         answer = tile.get("answer", "")
         if len(answer) < 20:
@@ -80,7 +83,7 @@ def audit_room(room):
                 "tile": tile.get("question", "")[:60],
                 "answer_length": len(answer)
             })
-        
+
         conf = tile.get("confidence", 0)
         if conf < 0.3:
             issues.append({
@@ -88,7 +91,7 @@ def audit_room(room):
                 "tile": tile.get("question", "")[:60],
                 "confidence": conf
             })
-        
+
         # Check for absolute claims (deadband protocol)
         text = f"{tile.get('question', '')} {answer}"
         absolutes = re.findall(r'\b(always|never|all|none|every|no one|impossible)\b', text, re.IGNORECASE)
@@ -98,7 +101,7 @@ def audit_room(room):
                 "tile": tile.get("question", "")[:60],
                 "words": absolutes[:3]
             })
-    
+
     return {
         "room": room,
         "tiles": len(tiles),
@@ -112,10 +115,10 @@ def dedup_room(room):
     tiles = get_room_tiles(room)
     if not tiles:
         return {"room": room, "duplicates": 0}
-    
+
     seen = {}
     duplicates = []
-    
+
     for tile in tiles:
         h = tile_hash(tile)
         if h in seen:
@@ -125,7 +128,7 @@ def dedup_room(room):
             })
         else:
             seen[h] = tile.get("question", "")
-    
+
     return {"room": room, "total": len(tiles), "duplicates": len(duplicates), "details": duplicates}
 
 def cross_reference():
@@ -137,7 +140,7 @@ def cross_reference():
         tiles = get_room_tiles(room)
         if tiles:
             room_tiles[room] = tiles
-    
+
     # Find shared keywords
     keyword_rooms = defaultdict(set)
     for room, tiles in room_tiles.items():
@@ -146,7 +149,7 @@ def cross_reference():
             words = set(re.findall(r'\b[a-z]{4,}\b', text.lower()))
             for w in words - {'that', 'this', 'with', 'from', 'have', 'been', 'they', 'their', 'which', 'would', 'about', 'could', 'other', 'than'}:
                 keyword_rooms[w].add(room)
-    
+
     # Find keywords that appear in 3+ rooms
     cross_refs = []
     for keyword, rms in sorted(keyword_rooms.items(), key=lambda x: -len(x[1])):
@@ -156,7 +159,7 @@ def cross_reference():
                 "rooms": sorted(rms),
                 "room_count": len(rms)
             })
-    
+
     return {"cross_references": cross_refs[:20], "rooms_analyzed": len(room_tiles)}
 
 def main():
@@ -164,13 +167,13 @@ def main():
     sub = parser.add_subparsers(dest="command")
 
     sub.add_parser("stats", help="Overall PLATO statistics")
-    
+
     audit_p = sub.add_parser("audit", help="Audit tile quality")
     audit_p.add_argument("--room", help="Specific room to audit")
 
     dedup_p = sub.add_parser("dedup", help="Find duplicate tiles")
     dedup_p.add_argument("--room", help="Specific room to dedup")
-    
+
     sub.add_parser("cross-reference", help="Find cross-room connections")
 
     args = parser.parse_args()
@@ -184,12 +187,12 @@ def main():
             total_tiles += len(tiles)
             if tiles:
                 room_stats[room] = len(tiles)
-        
-        print(f"📚 PLATO Library Statistics")
+
+        print("📚 PLATO Library Statistics")
         print(f"   Rooms: {len(rooms)}")
         print(f"   Total tiles: {total_tiles}")
         print(f"   Rooms with tiles: {len(room_stats)}")
-        print(f"\n   Top 10 rooms by tiles:")
+        print("\n   Top 10 rooms by tiles:")
         for room, count in sorted(room_stats.items(), key=lambda x: -x[1])[:10]:
             print(f"     {room}: {count}")
 

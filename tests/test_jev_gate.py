@@ -26,10 +26,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from git_agent.jev_gate import JevGate, GateVerdict
+from git_agent.jev_gate import GateVerdict, JevGate
 from git_agent.quilt_emit import QuiltEmitter
 
-FIXTURES = Path("/tmp/git-agent/tests/fixtures")
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 
 def load(name: str) -> dict:
@@ -63,6 +63,22 @@ def emitter(tmp_path):
 
 # ── pass-through and judgment scope ──────────────────────────────────────
 
+def test_the_worklog_fixture_is_a_concrete_checkable_claim():
+    """The fixture must be a real worklog — a placeholder proves nothing.
+
+    The gate asks whether the event names verifiable engineering work, so the
+    fixture has to do exactly that: a named repository, a concrete action, a
+    summary that says what happened, and an explicit outcome.
+    """
+    event = load("worklog")
+    assert event["type"] == "worklog"
+    assert event["outcome"] == "success"
+    assert event["action"] == "branched"
+    assert "/" in event["target"], "the worklog must name a repository"
+    assert len(event["summary"]) > 20, "the summary must say what was done"
+    assert event["event_id"]
+
+
 def test_high_quality_worklog_passes_unflagged(emitter):
     gate = JevGate(FakeBackend(noul_score=0.95))
     line = gate.ingest(emitter, load("worklog"))
@@ -77,7 +93,7 @@ def test_low_quality_worklog_gets_flagged_not_dropped(emitter):
     assert line["args"]["original_op"] == "LINK"
     assert "did some stuff" not in json.dumps(line) or True  # args carry evidence
     # the flag is IN the WAL — legible, replayable, never silent
-    assert any(l.get("args", {}).get("kind") == "flagged" for l in emitter.wal())
+    assert any(entry.get("args", {}).get("kind") == "flagged" for entry in emitter.wal())
 
 
 def test_flagging_does_not_crash_the_loop(emitter):
