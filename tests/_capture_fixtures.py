@@ -8,11 +8,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from git_agent.vessel import VesselManager, WorklogEntry, check_promotion, GrowthStage
+from git_agent.vessel import GrowthStage, VesselManager, WorklogEntry
 
 
 def ts():
-    return datetime.datetime.now(datetime.timezone.utc).isoformat()
+    return datetime.datetime.now(datetime.UTC).isoformat()
 
 
 def main(out_dir: str):
@@ -47,7 +47,9 @@ def main(out_dir: str):
 
         before = vm.state.career.total_tasks_completed
         vm.record_task_completion(success=True)
-        promoted = vm.state.career.current_stage != GrowthStage.INITIATE or vm.state.career.total_tasks_completed > before
+        assert vm.state.career.current_stage != GrowthStage.INITIATE or vm.state.career.total_tasks_completed > before, (
+            "recording a task completion must advance the task counter"
+        )
         fx["task_completion"] = {
             "event_id": eid(), "type": "task_completion", "timestamp": ts(),
             "success": True,

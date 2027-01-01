@@ -9,15 +9,14 @@ advanced techniques, and a `.superinstance/` configuration directory.
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from enum import Enum
+from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
-from typing import Optional
+from typing import ClassVar
 
 
-class LanguageStack(str, Enum):
+class LanguageStack(StrEnum):
     """Supported language stacks for workshops."""
     SYSTEMS = "systems"       # C, Rust, Zig — interpreters & low-level tools
     AUTOMATION = "automation" # Python, Bash — scripts & orchestration
@@ -48,7 +47,7 @@ class WorkshopConfig:
 
     def __post_init__(self) -> None:
         if not self.created:
-            self.created = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            self.created = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 # ---------------------------------------------------------------------------
@@ -190,7 +189,7 @@ class WorkshopTemplate:
     """Scaffolds and manages agent workshops within the fleet."""
 
     # Directories that every workshop needs
-    _REQUIRED_DIRS = [
+    _REQUIRED_DIRS: ClassVar[list[str]] = [
         "recipes/hot",
         "recipes/med",
         "recipes/cold",
@@ -205,7 +204,7 @@ class WorkshopTemplate:
     ]
 
     # Extra directories per language stack
-    _STACK_DIRS: dict[LanguageStack, list[str]] = {
+    _STACK_DIRS: ClassVar[dict[LanguageStack, list[str]]] = {
         LanguageStack.SYSTEMS: [
             "src/c",
             "src/rust",
@@ -410,7 +409,7 @@ class WorkshopTemplate:
             name=name,
             tier=tier,
             language=language,
-            created=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            created=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
             description=description,
         )
         return meta
@@ -499,12 +498,12 @@ class WorkshopTemplate:
                 "frozen": True,
                 "recipe": name,
                 "tier": tier,
-                "frozen_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "frozen_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
             }),
             encoding="utf-8",
         )
 
-    def get_workshop_config(self, agent_name: str) -> Optional[WorkshopConfig]:
+    def get_workshop_config(self, agent_name: str) -> WorkshopConfig | None:
         """Retrieve the configuration for a registered workshop."""
         return self._workshops.get(agent_name)
 

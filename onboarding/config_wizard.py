@@ -15,14 +15,11 @@ Saves configuration to ~/.git-agent/config.yaml.
 from __future__ import annotations
 
 import json
-import os
-import subprocess
 import sys
-import urllib.request
 import urllib.error
+import urllib.request
 from pathlib import Path
-from typing import Any, Dict, Optional
-
+from typing import Any
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -87,7 +84,7 @@ def _yes_no(prompt_text: str, default: bool = True) -> bool:
     return answer in ("y", "yes", "1", "true")
 
 
-def _detect_ollama() -> Optional[str]:
+def _detect_ollama() -> str | None:
     """Detect if Ollama is running locally and return the base URL."""
     for url in ("http://localhost:11434", "http://127.0.0.1:11434"):
         try:
@@ -102,7 +99,7 @@ def _detect_ollama() -> Optional[str]:
     return None
 
 
-def _validate_github_pat(token: str) -> Dict[str, Any]:
+def _validate_github_pat(token: str) -> dict[str, Any]:
     """Validate a GitHub PAT by hitting the /user endpoint.
 
     Returns a dict with 'valid', 'login', and 'message' keys.
@@ -123,7 +120,7 @@ def _validate_github_pat(token: str) -> Dict[str, Any]:
         return {"valid": False, "login": "", "message": f"Cannot reach GitHub: {exc}"}
 
 
-def _validate_openai_key(api_key: str) -> Dict[str, Any]:
+def _validate_openai_key(api_key: str) -> dict[str, Any]:
     """Validate an OpenAI API key by listing models.
 
     Returns a dict with 'valid' and 'message' keys.
@@ -133,7 +130,7 @@ def _validate_openai_key(api_key: str) -> Dict[str, Any]:
             OPENAI_MODELS_ENDPOINT,
             headers={"Authorization": f"Bearer {api_key}"},
         )
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with urllib.request.urlopen(req, timeout=10):
             return {"valid": True, "message": ""}
     except urllib.error.HTTPError as exc:
         if exc.code == 401:
@@ -143,7 +140,7 @@ def _validate_openai_key(api_key: str) -> Dict[str, Any]:
         return {"valid": False, "message": f"Cannot reach OpenAI: {exc}"}
 
 
-def _validate_anthropic_key(api_key: str) -> Dict[str, Any]:
+def _validate_anthropic_key(api_key: str) -> dict[str, Any]:
     """Validate an Anthropic API key.
 
     Returns a dict with 'valid' and 'message' keys.
@@ -155,7 +152,7 @@ def _validate_anthropic_key(api_key: str) -> Dict[str, Any]:
     return {"valid": False, "message": "Anthropic keys should start with 'sk-ant-'."}
 
 
-def _validate_proxy_url(url: str) -> Dict[str, Any]:
+def _validate_proxy_url(url: str) -> dict[str, Any]:
     """Validate a proxy URL is reachable.
 
     Returns a dict with 'valid' and 'message' keys.
@@ -176,14 +173,14 @@ def _validate_proxy_url(url: str) -> Dict[str, Any]:
 def _build_config_dict(
     github_token: str,
     llm_provider: str,
-    llm_api_key: Optional[str] = None,
-    llm_proxy_url: Optional[str] = None,
-    llm_model: Optional[str] = None,
-    fleet_org: Optional[str] = None,
-    vessel_repo: Optional[str] = None,
-) -> Dict[str, Any]:
+    llm_api_key: str | None = None,
+    llm_proxy_url: str | None = None,
+    llm_model: str | None = None,
+    fleet_org: str | None = None,
+    vessel_repo: str | None = None,
+) -> dict[str, Any]:
     """Build a config dict suitable for YAML serialization."""
-    config: Dict[str, Any] = {
+    config: dict[str, Any] = {
         "github_token": github_token,
         "llm_provider": llm_provider,
     }
@@ -202,7 +199,7 @@ def _build_config_dict(
     return config
 
 
-def _write_config(config: Dict[str, Any]) -> None:
+def _write_config(config: dict[str, Any]) -> None:
     """Write the config dict to ~/.git-agent/config.yaml as YAML."""
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -278,11 +275,11 @@ def _step_llm_provider() -> tuple:
         choice = _prompt("Provider (1-4)", default="1")
         if choice in providers:
             break
-        _cprint("red", f"Invalid choice. Enter 1-4.")
+        _cprint("red", "Invalid choice. Enter 1-4.")
 
-    api_key: Optional[str] = None
-    proxy_url: Optional[str] = None
-    model: Optional[str] = None
+    api_key: str | None = None
+    proxy_url: str | None = None
+    model: str | None = None
 
     if choice == "1":
         # OpenAI
@@ -375,7 +372,7 @@ def _step_fleet_config() -> tuple:
 # Main wizard
 # ---------------------------------------------------------------------------
 
-def run_wizard() -> Dict[str, Any]:
+def run_wizard() -> dict[str, Any]:
     """Run the interactive configuration wizard.
 
     Returns the config dict that was saved.

@@ -20,7 +20,7 @@ Offline: no backend / no key -> events pass unjudged, receipt
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from typing import Any
 
 # Event types that make verifiable claims about work. Everything else is
 # structural — presence-checked by the emitter, not substance-judged.
@@ -43,7 +43,7 @@ class Judgment:
     """One typed answer from a decision-model backend."""
     kind: str
     value: Any
-    confidence: Optional[float] = None
+    confidence: float | None = None
 
 
 @dataclass
@@ -51,8 +51,8 @@ class GateVerdict:
     event_type: str
     judged: bool
     flagged: bool
-    score: Optional[float]
-    question: Optional[str]
+    score: float | None
+    question: str | None
 
 
 class JevGate:
@@ -81,7 +81,7 @@ class JevGate:
     def _online(self) -> bool:
         return self.backend is not None and bool(self.backend.available())
 
-    def judge(self, event: Dict[str, Any]) -> GateVerdict:
+    def judge(self, event: dict[str, Any]) -> GateVerdict:
         """Judge one event without writing anything."""
         etype = event.get("type", "")
         if etype not in JUDGED_TYPES or not self._online():
@@ -97,7 +97,7 @@ class JevGate:
         return GateVerdict(etype, judged=True, flagged=flagged,
                            score=score, question=self.question)
 
-    def ingest(self, emitter, event: Dict[str, Any]) -> Dict[str, Any]:
+    def ingest(self, emitter, event: dict[str, Any]) -> dict[str, Any]:
         """Judge + persist one event. Returns the WAL line written.
 
         Flagged claim  -> EFFECT vessel/flags line referencing the original

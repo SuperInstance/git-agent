@@ -19,11 +19,8 @@ This test file contains 20 tests covering:
 from __future__ import annotations
 
 import json
-import os
 import sys
-import tempfile
 from pathlib import Path
-from typing import Any, Dict
 from unittest import mock
 from urllib.error import HTTPError
 
@@ -36,19 +33,13 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "onboarding"))
 from config_wizard import (
     _build_config_dict,
     _detect_ollama,
-    _prompt,
     _validate_anthropic_key,
     _validate_github_pat,
     _validate_openai_key,
     _validate_proxy_url,
     _write_config,
     _yes_no,
-    CONFIG_DIR,
-    CONFIG_PATH,
-    DEFAULT_FLEET_ORG,
-    DEFAULT_VESSEL_REPO,
 )
-
 
 # ===================================================================
 # Fixtures

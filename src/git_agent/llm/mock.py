@@ -12,10 +12,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import time
 import re
+import time
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any
 
 from .base import (
     BaseLLMProvider,
@@ -30,8 +30,8 @@ logger = logging.getLogger(__name__)
 class CallRecord:
     """Record of a single LLM call."""
     index: int
-    messages: List[Dict[str, str]]
-    kwargs: Dict[str, Any]
+    messages: list[dict[str, str]]
+    kwargs: dict[str, Any]
     timestamp: float
     response: str
     duration_ms: float
@@ -63,11 +63,11 @@ class MockProvider(BaseLLMProvider):
     def __init__(
         self,
         response: str = "Mock response",
-        responses: Optional[Dict[str, str]] = None,
+        responses: dict[str, str] | None = None,
         delay: float = 0.0,
-        error_on_call: Optional[int] = None,
-        error_on_messages: Optional[str] = None,
-        token_limit: Optional[int] = None,
+        error_on_call: int | None = None,
+        error_on_messages: str | None = None,
+        token_limit: int | None = None,
         model_name: str = "mock-model",
         **kwargs: Any,
     ) -> None:
@@ -86,9 +86,9 @@ class MockProvider(BaseLLMProvider):
 
         # Call tracking
         self.call_count: int = 0
-        self.call_log: List[CallRecord] = []
-        self.last_messages: Optional[List[Dict[str, str]]] = None
-        self.last_kwargs: Dict[str, Any] = {}
+        self.call_log: list[CallRecord] = []
+        self.last_messages: list[dict[str, str]] | None = None
+        self.last_kwargs: dict[str, Any] = {}
 
     # -- Model info ---------------------------------------------------------
 
@@ -107,7 +107,7 @@ class MockProvider(BaseLLMProvider):
 
     # -- Response selection -------------------------------------------------
 
-    def _select_response(self, messages: List[Dict[str, str]]) -> str:
+    def _select_response(self, messages: list[dict[str, str]]) -> str:
         """Select the response based on message patterns."""
         for pattern, response in self._pattern_responses.items():
             for m in messages:
@@ -118,7 +118,7 @@ class MockProvider(BaseLLMProvider):
 
     # -- Error simulation ---------------------------------------------------
 
-    def _check_errors(self, messages: List[Dict[str, str]]) -> None:
+    def _check_errors(self, messages: list[dict[str, str]]) -> None:
         """Check if we should simulate an error."""
         self.call_count += 1
 
@@ -137,7 +137,7 @@ class MockProvider(BaseLLMProvider):
 
     def _complete_sync(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         temperature: float,
         max_tokens: int,
         **kwargs: Any,
@@ -180,7 +180,7 @@ class MockProvider(BaseLLMProvider):
 
     async def _complete_async(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         temperature: float,
         max_tokens: int,
         **kwargs: Any,

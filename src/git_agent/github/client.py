@@ -15,11 +15,11 @@ import base64
 import json
 import logging
 import time
-import urllib.request
 import urllib.error
-from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+import urllib.request
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -106,7 +106,7 @@ class GitHubAPIClient:
         self.cache_ttl = cache_ttl
         self.max_retries = max_retries
         self.timeout = timeout
-        self._cache: Dict[str, CacheEntry] = {}
+        self._cache: dict[str, CacheEntry] = {}
         self._rate_limit = RateLimitInfo()
 
     # ------------------------------------------------------------------
@@ -117,10 +117,10 @@ class GitHubAPIClient:
         self,
         method: str,
         path: str,
-        data: Optional[Dict[str, Any]] = None,
-        params: Optional[Dict[str, Any]] = None,
-        headers: Optional[Dict[str, str]] = None,
-    ) -> Dict[str, Any]:
+        data: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
         """Make an authenticated API request with retries.
 
         Raises :class:`GitHubError` (or subclass) on failure.
@@ -146,7 +146,7 @@ class GitHubAPIClient:
         if data:
             req_headers["Content-Type"] = "application/json"
 
-        last_error: Optional[Exception] = None
+        last_error: Exception | None = None
         for attempt in range(self.max_retries):
             # Check rate limit before requesting
             if self._rate_limit.is_exhausted:
@@ -172,13 +172,13 @@ class GitHubAPIClient:
                         f"Rate limit exceeded: {body[:200]}",
                         status_code=status,
                         response_body=body,
-                    )
+                    ) from exc
                 if status == 404:
                     raise GitHubNotFoundError(
                         f"Not found: {path}",
                         status_code=status,
                         response_body=body,
-                    )
+                    ) from exc
                 if status >= 500 and attempt < self.max_retries - 1:
                     wait = 2 ** attempt
                     logger.warning("Server error %d, retrying in %ds: %s", status, wait, path)
@@ -189,7 +189,7 @@ class GitHubAPIClient:
                     f"HTTP {status} for {method} {path}: {body[:200]}",
                     status_code=status,
                     response_body=body,
-                )
+                ) from exc
             except urllib.error.URLError as exc:
                 if attempt < self.max_retries - 1:
                     wait = 2 ** attempt
@@ -197,9 +197,9 @@ class GitHubAPIClient:
                     time.sleep(wait)
                     last_error = exc
                     continue
-                raise GitHubError(f"URL error for {path}: {exc}")
+                raise GitHubError(f"URL error for {path}: {exc}") from exc
             except Exception as exc:
-                raise GitHubError(f"Request failed for {path}: {exc}")
+                raise GitHubError(f"Request failed for {path}: {exc}") from exc
 
         raise GitHubError(f"Max retries exceeded for {method} {path}: {last_error}")
 
@@ -221,15 +221,15 @@ class GitHubAPIClient:
     def _paginated_request(
         self,
         path: str,
-        params: Optional[Dict[str, Any]] = None,
+        params: dict[str, Any] | None = None,
         per_page: int = 100,
         max_pages: int = 10,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """Fetch all pages of a paginated endpoint.
 
         Returns a flat list of all items across pages.
         """
-        all_items: List[Dict[str, Any]] = []
+        all_items: list[dict[str, Any]] = []
         if params is None:
             params = {}
 
@@ -256,7 +256,7 @@ class GitHubAPIClient:
     # Cache
     # ------------------------------------------------------------------
 
-    def _cache_get(self, key: str) -> Optional[Any]:
+    def _cache_get(self, key: str) -> Any | None:
         """Get a value from cache, returning None if expired or missing."""
         entry = self._cache.get(key)
         if entry is None:
@@ -266,7 +266,7 @@ class GitHubAPIClient:
             return None
         return entry.data
 
-    def _cache_set(self, key: str, data: Any, ttl: Optional[float] = None) -> None:
+    def _cache_set(self, key: str, data: Any, ttl: float | None = None) -> None:
         """Store a value in cache."""
         self._cache[key] = CacheEntry(
             data=data,
@@ -278,7 +278,7 @@ class GitHubAPIClient:
         """Clear the entire cache."""
         self._cache.clear()
 
-    def invalidate_cache(self, pattern: Optional[str] = None) -> int:
+    def invalidate_cache(self, pattern: str | None = None) -> int:
         """Invalidate cache entries. If *pattern* is given, only keys
         containing that substring are removed. Returns count of removed entries.
         """
@@ -295,11 +295,11 @@ class GitHubAPIClient:
     # Repository operations
     # ------------------------------------------------------------------
 
-    def get_repo(self, owner: str, repo: str) -> Dict[str, Any]:
+    def get_repo(self, owner: str, repo: str) -> dict[str, Any]:
         """Get repository metadata."""
         return self._request("GET", f"/repos/{owner}/{repo}")
 
-    def list_org_repos(self, org: str, per_page: int = 100) -> List[Dict[str, Any]]:
+    def list_org_repos(self, org: str, per_page: int = 100) -> list[dict[str, Any]]:
         """List all repositories for an organization."""
         cache_key = f"org_repos:{org}"
         cached = self._cache_get(cache_key)
@@ -310,7 +310,7 @@ class GitHubAPIClient:
         self._cache_set(cache_key, repos)
         return repos
 
-    def fork_repo(self, owner: str, repo: str) -> Dict[str, Any]:
+    def fork_repo(self, owner: str, repo: str) -> dict[str, Any]:
         """Fork a repository."""
         result = self._request("POST", f"/repos/{owner}/{repo}/forks")
         self.invalidate_cache("org_repos")
@@ -318,7 +318,7 @@ class GitHubAPIClient:
 
     def create_branch(
         self, owner: str, repo: str, branch: str, from_branch: str = "main"
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Create a new branch from an existing ref."""
         # Get the SHA of the source branch
         ref_data = self._request("GET", f"/repos/{owner}/{repo}/git/ref/heads/{from_branch}")
@@ -329,7 +329,7 @@ class GitHubAPIClient:
             "sha": sha,
         })
 
-    def list_branches(self, owner: str, repo: str, per_page: int = 100) -> List[Dict[str, Any]]:
+    def list_branches(self, owner: str, repo: str, per_page: int = 100) -> list[dict[str, Any]]:
         """List branches in a repository."""
         return self._paginated_request(f"/repos/{owner}/{repo}/branches", per_page=per_page)
 
@@ -338,8 +338,8 @@ class GitHubAPIClient:
     # ------------------------------------------------------------------
 
     def get_file(
-        self, owner: str, repo: str, path: str, ref: Optional[str] = None
-    ) -> Dict[str, Any]:
+        self, owner: str, repo: str, path: str, ref: str | None = None
+    ) -> dict[str, Any]:
         """Get file metadata and contents (base64 encoded)."""
         params = {}
         if ref:
@@ -347,8 +347,8 @@ class GitHubAPIClient:
         return self._request("GET", f"/repos/{owner}/{repo}/contents/{path}", params=params)
 
     def get_file_contents(
-        self, owner: str, repo: str, path: str, ref: Optional[str] = None
-    ) -> Optional[str]:
+        self, owner: str, repo: str, path: str, ref: str | None = None
+    ) -> str | None:
         """Get decoded file contents as a string, or None if not found."""
         try:
             result = self.get_file(owner, repo, path, ref=ref)
@@ -371,10 +371,10 @@ class GitHubAPIClient:
         content: str,
         message: str,
         branch: str,
-        sha: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        sha: str | None = None,
+    ) -> dict[str, Any]:
         """Create or update a file via the GitHub API."""
-        data: Dict[str, Any] = {
+        data: dict[str, Any] = {
             "message": message,
             "content": base64.b64encode(content.encode("utf-8")).decode("utf-8"),
             "branch": branch,
@@ -386,10 +386,10 @@ class GitHubAPIClient:
         return result
 
     def list_files(
-        self, owner: str, repo: str, path: str = "", ref: Optional[str] = None
-    ) -> List[Dict[str, Any]]:
+        self, owner: str, repo: str, path: str = "", ref: str | None = None
+    ) -> list[dict[str, Any]]:
         """List files/directories in a repo path."""
-        params: Dict[str, Any] = {}
+        params: dict[str, Any] = {}
         if ref:
             params["ref"] = ref
         return self._request("GET", f"/repos/{owner}/{repo}/contents/{path}", params=params)
@@ -406,7 +406,7 @@ class GitHubAPIClient:
         body: str,
         head: str,
         base: str = "main",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Create a pull request."""
         return self._request("POST", f"/repos/{owner}/{repo}/pulls", data={
             "title": title,
@@ -421,7 +421,7 @@ class GitHubAPIClient:
         repo: str,
         state: str = "open",
         per_page: int = 100,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """List pull requests. State can be 'open', 'closed', or 'all'."""
         return self._paginated_request(
             f"/repos/{owner}/{repo}/pulls",
@@ -431,7 +431,7 @@ class GitHubAPIClient:
 
     def add_comment(
         self, owner: str, repo: str, pull_number: int, body: str
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Add a comment to a pull request or issue."""
         return self._request(
             "POST",
@@ -444,11 +444,11 @@ class GitHubAPIClient:
         owner: str,
         repo: str,
         pull_number: int,
-        commit_title: Optional[str] = None,
+        commit_title: str | None = None,
         merge_method: str = "merge",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Merge a pull request."""
-        data: Dict[str, Any] = {"merge_method": merge_method}
+        data: dict[str, Any] = {"merge_method": merge_method}
         if commit_title:
             data["commit_title"] = commit_title
         return self._request(
@@ -467,7 +467,7 @@ class GitHubAPIClient:
         repo: str,
         state: str = "open",
         per_page: int = 100,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """List issues (and PRs — use list_pull_requests for PRs only)."""
         return self._paginated_request(
             f"/repos/{owner}/{repo}/issues",
@@ -484,10 +484,10 @@ class GitHubAPIClient:
         owner: str,
         repo: str,
         per_page: int = 10,
-        sha: Optional[str] = None,
-    ) -> List[Dict[str, Any]]:
+        sha: str | None = None,
+    ) -> list[dict[str, Any]]:
         """List recent commits."""
-        params: Dict[str, Any] = {"per_page": per_page}
+        params: dict[str, Any] = {"per_page": per_page}
         if sha:
             params["sha"] = sha
         return self._request("GET", f"/repos/{owner}/{repo}/commits", params=params)
@@ -501,9 +501,9 @@ class GitHubAPIClient:
         owner: str,
         repo: str,
         branch: str,
-        files: List[Dict[str, str]],
+        files: list[dict[str, str]],
         message: str,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Push multiple files in a single commit using the Git Trees API.
 
         Each file in *files* should be ``{"path": "...", "content": "..."}``.
@@ -559,7 +559,7 @@ class GitHubAPIClient:
     # Local clone
     # ------------------------------------------------------------------
 
-    def clone(self, url: str, path: Path, branch: Optional[str] = None) -> Path:
+    def clone(self, url: str, path: Path, branch: str | None = None) -> Path:
         """Clone a repository to a local path using subprocess.
 
         Returns the path to the cloned repo.
@@ -584,7 +584,7 @@ class GitHubAPIClient:
     # Fleet bottles
     # ------------------------------------------------------------------
 
-    def get_bottles(self, owner: str, repo: str) -> List[Dict[str, Any]]:
+    def get_bottles(self, owner: str, repo: str) -> list[dict[str, Any]]:
         """List 'bottles' (messages) from a fleet repo.
 
         Reads markdown files from the ``message-in-a-bottle/`` directory.
@@ -594,7 +594,7 @@ class GitHubAPIClient:
         except GitHubNotFoundError:
             return []
 
-        bottles: List[Dict[str, Any]] = []
+        bottles: list[dict[str, Any]] = []
         for item in contents:
             if item.get("type") == "file" and item.get("name", "").endswith(".md"):
                 content = self.get_file_contents(owner, repo, f"message-in-a-bottle/{item['name']}")
@@ -609,12 +609,12 @@ class GitHubAPIClient:
 
     def push_bottle(
         self, owner: str, repo: str, content: str, title: str = ""
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Push a new bottle (message) to a fleet repo."""
         import datetime as _dt
 
         if not title:
-            title = f"bottle-{_dt.datetime.now(_dt.timezone.utc).strftime('%Y%m%d-%H%M%S')}"
+            title = f"bottle-{_dt.datetime.now(_dt.UTC).strftime('%Y%m%d-%H%M%S')}"
 
         path = f"message-in-a-bottle/{title}.md"
         message = f"Add bottle: {title}"
@@ -631,6 +631,6 @@ class GitHubAPIClient:
         """Current rate limit information."""
         return self._rate_limit
 
-    def check_rate_limit(self) -> Dict[str, Any]:
+    def check_rate_limit(self) -> dict[str, Any]:
         """Get current rate limit status from GitHub."""
         return self._request("GET", "/rate_limit")

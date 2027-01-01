@@ -14,10 +14,10 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from datetime import UTC, datetime
+from typing import Any
 
-from ..agent import Task, TaskPriority
+from ..agent import TaskPriority
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +28,7 @@ class FleetTask:
     id: str
     repo: str
     task: str
-    skills: List[str] = field(default_factory=list)
+    skills: list[str] = field(default_factory=list)
     priority: TaskPriority = TaskPriority.MEDIUM
     effort: str = "medium"
     impact: str = "medium"
@@ -45,7 +45,7 @@ class Bottle:
     path: str = ""
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> Bottle:
+    def from_dict(cls, data: dict[str, Any]) -> Bottle:
         sender = ""
         timestamp = ""
         content = data.get("content", "")
@@ -68,7 +68,7 @@ class Bottle:
 @dataclass
 class FleetStatus:
     """Current fleet status."""
-    agents: List[Dict[str, Any]] = field(default_factory=list)
+    agents: list[dict[str, Any]] = field(default_factory=list)
     active_tasks: int = 0
     total_prs: int = 0
     last_activity: str = ""
@@ -83,7 +83,7 @@ class OrgRepo:
     language: str = ""
     stars: int = 0
     updated_at: str = ""
-    topics: List[str] = field(default_factory=list)
+    topics: list[str] = field(default_factory=list)
     private: bool = False
 
 
@@ -114,7 +114,7 @@ class FleetReader:
     # TASKS.md
     # ------------------------------------------------------------------
 
-    def read_tasks(self) -> List[FleetTask]:
+    def read_tasks(self) -> list[FleetTask]:
         """Read and parse TASKS.md from the index repo."""
         content = self.github.get_file_contents(
             self.fleet_org, self.index_repo, "TASKS.md"
@@ -124,7 +124,7 @@ class FleetReader:
             return []
         return self._parse_tasks_md(content)
 
-    def _parse_tasks_md(self, content: str) -> List[FleetTask]:
+    def _parse_tasks_md(self, content: str) -> list[FleetTask]:
         """Parse TASKS.md content into FleetTask objects.
 
         Expected format (table or checkbox list):
@@ -137,7 +137,7 @@ class FleetReader:
         Checkbox format::
             - [ ] T1 | repo1 | Fix bug | python | critical
         """
-        tasks: List[FleetTask] = []
+        tasks: list[FleetTask] = []
 
         # Try table format first
         table_tasks = self._parse_table_format(content)
@@ -191,19 +191,23 @@ class FleetReader:
 
         return tasks
 
-    def _parse_table_format(self, content: str) -> List[FleetTask]:
+    def _parse_table_format(self, content: str) -> list[FleetTask]:
         """Try to parse TASKS.md as a Markdown table."""
-        tasks: List[FleetTask] = []
+        tasks: list[FleetTask] = []
         lines = content.splitlines()
 
         # Find table header
         header_idx = None
         for i, line in enumerate(lines):
-            if "|" in line and ("ID" in line or "Task" in line):
-                # Check next line is separator
-                if i + 1 < len(lines) and re.match(r"^\|[-|]+\|", lines[i + 1].strip()):
-                    header_idx = i
-                    break
+            # Table header: has a pipe and a title, and is followed by a separator row
+            if (
+                "|" in line
+                and ("ID" in line or "Task" in line)
+                and i + 1 < len(lines)
+                and re.match(r"^\|[-|]+\|", lines[i + 1].strip())
+            ):
+                header_idx = i
+                break
 
         if header_idx is None:
             return []
@@ -262,7 +266,7 @@ class FleetReader:
     # Bottles
     # ------------------------------------------------------------------
 
-    def read_bottles(self, repo: Optional[str] = None) -> List[Bottle]:
+    def read_bottles(self, repo: str | None = None) -> list[Bottle]:
         """Read bottles from a fleet repo."""
         if repo is None:
             repo = "fleet-msgs"
@@ -299,7 +303,7 @@ class FleetReader:
         for m in re.finditer(r"##\s+(.+?)\n\n((?:.+?\n?)*?)(?=\n##|\Z)", content, re.DOTALL):
             agent_name = m.group(1).strip()
             agent_body = m.group(2)
-            agent_info: Dict[str, Any] = {"name": agent_name}
+            agent_info: dict[str, Any] = {"name": agent_name}
 
             stage_m = re.search(r"Stage:\s*(\w+)", agent_body)
             if stage_m:
@@ -330,10 +334,10 @@ class FleetReader:
     # Org repos
     # ------------------------------------------------------------------
 
-    def list_org_repos(self) -> List[OrgRepo]:
+    def list_org_repos(self) -> list[OrgRepo]:
         """List all repos in the fleet org with metadata."""
         raw_repos = self.github.list_org_repos(self.fleet_org)
-        repos: List[OrgRepo] = []
+        repos: list[OrgRepo] = []
         for r in raw_repos:
             repos.append(OrgRepo(
                 full_name=r.get("full_name", ""),
@@ -350,12 +354,12 @@ class FleetReader:
     # Recent activity
     # ------------------------------------------------------------------
 
-    def check_recent_activity(self, days: int = 7) -> List[Dict[str, Any]]:
+    def check_recent_activity(self, days: int = 7) -> list[dict[str, Any]]:
         """Check recent activity across org repos.
 
         Returns a list of recent commits across repos.
         """
-        activity: List[Dict[str, Any]] = []
+        activity: list[dict[str, Any]] = []
         repos = self.list_org_repos()
 
         for repo in repos[:20]:  # limit to top 20 repos
@@ -368,7 +372,7 @@ class FleetReader:
                     date_str = commit.get("commit", {}).get("author", {}).get("date", "")
                     if date_str:
                         commit_date = datetime.fromisoformat(date_str.replace("Z", "+00:00"))
-                        cutoff = datetime.now(timezone.utc).timestamp() - (days * 86400)
+                        cutoff = datetime.now(UTC).timestamp() - (days * 86400)
                         if commit_date.timestamp() >= cutoff:
                             activity.append({
                                 "repo": repo.full_name,

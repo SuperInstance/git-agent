@@ -8,21 +8,20 @@ can read them directly from GitHub.
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import re
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
-from typing import Any, Dict, List, Optional
 
 from .config import AgentConfig
-
 
 # ---------------------------------------------------------------------------
 # Domain & growth stages
 # ---------------------------------------------------------------------------
 
-class Domain(str, Enum):
+class Domain(StrEnum):
     """Fleet domains an agent can operate in."""
     BACKEND = "backend"
     FRONTEND = "frontend"
@@ -36,7 +35,7 @@ class Domain(str, Enum):
     GENERAL = "general"
 
 
-class GrowthStage(str, Enum):
+class GrowthStage(StrEnum):
     """Career growth stages — each maps to a gate/fence the agent must pass."""
     INITIATE = "initiate"       # Fresh clone, first session
     APPRENTICE = "apprentice"   # Completed basic tasks
@@ -66,7 +65,7 @@ STAGE_THRESHOLDS = {
 }
 
 
-def next_stage(current: GrowthStage) -> Optional[GrowthStage]:
+def next_stage(current: GrowthStage) -> GrowthStage | None:
     """Return the next growth stage, or ``None`` if already at max."""
     idx = STAGE_ORDER.index(current)
     if idx + 1 < len(STAGE_ORDER):
@@ -74,7 +73,7 @@ def next_stage(current: GrowthStage) -> Optional[GrowthStage]:
     return None
 
 
-def check_promotion(current: GrowthStage, total_completed: int) -> Optional[GrowthStage]:
+def check_promotion(current: GrowthStage, total_completed: int) -> GrowthStage | None:
     """Check if the agent should be promoted to the next stage."""
     nxt = next_stage(current)
     if nxt is None:
@@ -94,7 +93,7 @@ class Identity:
     name: str = "Super Z"
     designation: str = "Git-Native Agent"
     version: str = "0.1.0"
-    domains: List[Domain] = field(default_factory=lambda: [Domain.GENERAL])
+    domains: list[Domain] = field(default_factory=lambda: [Domain.GENERAL])
     primary_domain: Domain = Domain.GENERAL
 
 
@@ -114,12 +113,12 @@ class CareerState:
     current_stage: GrowthStage = GrowthStage.INITIATE
     total_tasks_completed: int = 0
     total_tasks_failed: int = 0
-    fences_completed: List[str] = field(default_factory=list)
-    skills_acquired: List[str] = field(default_factory=list)
+    fences_completed: list[str] = field(default_factory=list)
+    skills_acquired: list[str] = field(default_factory=list)
     total_prs_merged: int = 0
     total_commits: int = 0
     sessions_completed: int = 0
-    last_promoted: Optional[str] = None
+    last_promoted: str | None = None
 
 
 @dataclass
@@ -127,11 +126,11 @@ class VesselState:
     """Complete vessel state — the agent's entire identity and history."""
     identity: Identity = field(default_factory=Identity)
     career: CareerState = field(default_factory=CareerState)
-    worklog: List[WorklogEntry] = field(default_factory=list)
-    current_tasks: List[str] = field(default_factory=list)
-    goals: List[str] = field(default_factory=list)
+    worklog: list[WorklogEntry] = field(default_factory=list)
+    current_tasks: list[str] = field(default_factory=list)
+    goals: list[str] = field(default_factory=list)
     notes: str = ""
-    last_updated: Optional[str] = None
+    last_updated: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -160,10 +159,10 @@ class VesselManager:
     FILE_WORKLOG = "WORKLOG.md"
     FILE_STATE = "STATE.md"
 
-    def __init__(self, config: Optional[AgentConfig] = None, local_path: Optional[Path] = None):
+    def __init__(self, config: AgentConfig | None = None, local_path: Path | None = None):
         self._config = config
         self._local_path = local_path
-        self._state: Optional[VesselState] = None
+        self._state: VesselState | None = None
 
     # -- properties ---------------------------------------------------------
 
@@ -195,11 +194,11 @@ class VesselManager:
         self._load_state()
         return self._state
 
-    def save(self, state: Optional[VesselState] = None) -> None:
+    def save(self, state: VesselState | None = None) -> None:
         """Save current vessel state to Markdown files."""
         if state is not None:
             self._state = state
-        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        now = datetime.datetime.now(datetime.UTC).isoformat()
         self.state.last_updated = now
         self._write_identity()
         self._write_career()
@@ -219,7 +218,7 @@ class VesselManager:
             return True
         try:
             last = datetime.datetime.fromisoformat(self.state.last_updated)
-            delta = datetime.datetime.now(datetime.timezone.utc) - last
+            delta = datetime.datetime.now(datetime.UTC) - last
             return delta.total_seconds() > hours * 3600
         except (ValueError, TypeError):
             return True
@@ -244,7 +243,7 @@ class VesselManager:
         )
         if promotion is not None:
             self.state.career.current_stage = promotion
-            now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            now = datetime.datetime.now(datetime.UTC).isoformat()
             self.state.career.last_promoted = now
             self.add_worklog_entry(WorklogEntry(
                 timestamp=now,
@@ -263,11 +262,11 @@ class VesselManager:
         if skill not in self.state.career.skills_acquired:
             self.state.career.skills_acquired.append(skill)
 
-    def set_goals(self, goals: List[str]) -> None:
+    def set_goals(self, goals: list[str]) -> None:
         """Set the agent's current goals."""
         self.state.goals = list(goals)
 
-    def set_current_tasks(self, tasks: List[str]) -> None:
+    def set_current_tasks(self, tasks: list[str]) -> None:
         """Set the agent's in-progress tasks."""
         self.state.current_tasks = list(tasks)
 
@@ -291,15 +290,11 @@ class VesselManager:
             domains = [d.strip() for d in m.group(1).split(",")]
             identity.domains = []
             for d in domains:
-                try:
+                with contextlib.suppress(ValueError):
                     identity.domains.append(Domain(d))
-                except ValueError:
-                    pass
         if m := re.search(r"Primary Domain:\s*(.+)", text):
-            try:
+            with contextlib.suppress(ValueError):
                 identity.primary_domain = Domain(m.group(1).strip())
-            except ValueError:
-                pass
 
     def _load_career(self) -> None:
         path = self.vessel_dir / self.FILE_CAREER
@@ -308,10 +303,8 @@ class VesselManager:
         text = path.read_text(encoding="utf-8")
         career = self.state.career
         if m := re.search(r"Current Stage:\s*(.+)", text):
-            try:
+            with contextlib.suppress(ValueError):
                 career.current_stage = GrowthStage(m.group(1).strip().lower())
-            except ValueError:
-                pass
         if m := re.search(r"Tasks Completed:\s*(\d+)", text):
             career.total_tasks_completed = int(m.group(1))
         if m := re.search(r"Tasks Failed:\s*(\d+)", text):
@@ -433,10 +426,7 @@ class VesselManager:
             )
         path = self.vessel_dir / self.FILE_WORKLOG
         header = "# Worklog\n\n"
-        if entries:
-            body = "\n---\n\n".join(entries) + "\n"
-        else:
-            body = "No entries yet.\n"
+        body = "\n---\n\n".join(entries) + "\n" if entries else "No entries yet.\n"
         path.write_text(header + body, encoding="utf-8")
 
     def _write_state(self) -> None:

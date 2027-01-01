@@ -10,8 +10,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -28,16 +27,16 @@ class PRInfo:
     base_ref: str
     draft: bool = False
     merged: bool = False
-    mergeable: Optional[bool] = None
-    labels: List[str] = field(default_factory=list)
-    task_id: Optional[str] = None
+    mergeable: bool | None = None
+    labels: list[str] = field(default_factory=list)
+    task_id: str | None = None
     created_at: str = ""
     updated_at: str = ""
 
     @classmethod
-    def from_api_response(cls, data: Dict[str, Any]) -> PRInfo:
+    def from_api_response(cls, data: dict[str, Any]) -> PRInfo:
         """Create PRInfo from a GitHub API pull request response."""
-        labels = [l["name"] for l in data.get("labels", [])]
+        labels = [label["name"] for label in data.get("labels", [])]
         task_id = cls._extract_task_id(data.get("title", ""))
         return cls(
             number=data.get("number", 0),
@@ -57,7 +56,7 @@ class PRInfo:
         )
 
     @staticmethod
-    def _extract_task_id(title: str) -> Optional[str]:
+    def _extract_task_id(title: str) -> str | None:
         """Extract a task ID from a PR title.
 
         Looks for patterns like ``[TASK-123]``, ``task-123``, ``#123``.
@@ -101,7 +100,7 @@ class PullRequestManager:
         title: str,
         body: str,
         head: str,
-        base: Optional[str] = None,
+        base: str | None = None,
         draft: bool = False,
     ) -> PRInfo:
         """Create a pull request.
@@ -121,7 +120,7 @@ class PullRequestManager:
         branch: str,
         body: str = "",
         context: str = "",
-        base: Optional[str] = None,
+        base: str | None = None,
     ) -> PRInfo:
         """Create a PR that references a task ID in the title.
 
@@ -148,9 +147,9 @@ class PullRequestManager:
         owner: str,
         repo: str,
         state: str = "open",
-        head: Optional[str] = None,
-        base: Optional[str] = None,
-    ) -> List[PRInfo]:
+        head: str | None = None,
+        base: str | None = None,
+    ) -> list[PRInfo]:
         """List pull requests, optionally filtered.
 
         Parameters
@@ -162,7 +161,7 @@ class PullRequestManager:
         base:
             Filter by base branch.
         """
-        params: Dict[str, Any] = {"state": state}
+        params: dict[str, Any] = {"state": state}
         if head:
             params["head"] = head
         if base:
@@ -171,11 +170,11 @@ class PullRequestManager:
         raw_prs = self.client.list_pull_requests(owner, repo, state=state)
         return [PRInfo.from_api_response(pr) for pr in raw_prs]
 
-    def list_open_prs(self, owner: str, repo: str) -> List[PRInfo]:
+    def list_open_prs(self, owner: str, repo: str) -> list[PRInfo]:
         """List open pull requests."""
         return self.list_prs(owner, repo, state="open")
 
-    def list_closed_prs(self, owner: str, repo: str) -> List[PRInfo]:
+    def list_closed_prs(self, owner: str, repo: str) -> list[PRInfo]:
         """List closed/merged pull requests."""
         return self.list_prs(owner, repo, state="closed")
 
@@ -190,13 +189,13 @@ class PullRequestManager:
 
     def add_comment(
         self, owner: str, repo: str, pull_number: int, body: str
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Add a comment to a pull request."""
         return self.client.add_comment(owner, repo, pull_number, body)
 
     def list_comments(
         self, owner: str, repo: str, pull_number: int
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """List comments on a pull request."""
         return self.client._request(
             "GET",
@@ -212,9 +211,9 @@ class PullRequestManager:
         owner: str,
         repo: str,
         pull_number: int,
-        commit_title: Optional[str] = None,
+        commit_title: str | None = None,
         merge_method: str = "merge",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Merge a pull request."""
         return self.client.merge_pull_request(
             owner, repo, pull_number, commit_title, merge_method
@@ -227,8 +226,8 @@ class PullRequestManager:
     def build_pr_body(
         self,
         description: str,
-        files_changed: Optional[List[str]] = None,
-        task_id: Optional[str] = None,
+        files_changed: list[str] | None = None,
+        task_id: str | None = None,
         testing_notes: str = "",
     ) -> str:
         """Build a well-formatted PR body."""

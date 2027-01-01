@@ -15,15 +15,14 @@ Uses a thread pool for parallel execution.
 from __future__ import annotations
 
 import logging
-import os
 import subprocess
 import tempfile
 import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -33,20 +32,20 @@ class ExecutionResult:
     """Result of a single task execution."""
     task_id: str
     success: bool
-    pr_number: Optional[int] = None
-    pr_url: Optional[str] = None
-    commit_sha: Optional[str] = None
-    branch: Optional[str] = None
+    pr_number: int | None = None
+    pr_url: str | None = None
+    commit_sha: str | None = None
+    branch: str | None = None
     error: str = ""
     duration_seconds: float = 0.0
-    files_changed: List[str] = field(default_factory=list)
-    test_results: Optional[Dict[str, Any]] = None
+    files_changed: list[str] = field(default_factory=list)
+    test_results: dict[str, Any] | None = None
 
 
 @dataclass
 class BatchResult:
     """Result of a batch of parallel task executions."""
-    results: List[ExecutionResult] = field(default_factory=list)
+    results: list[ExecutionResult] = field(default_factory=list)
     total: int = 0
     succeeded: int = 0
     failed: int = 0
@@ -80,7 +79,7 @@ class TaskExecutor:
         self,
         github: Any,
         llm: Any,
-        work_dir: Optional[Path] = None,
+        work_dir: Path | None = None,
         max_workers: int = 4,
         run_tests: bool = True,
     ) -> None:
@@ -89,7 +88,7 @@ class TaskExecutor:
         self.work_dir = work_dir or Path(tempfile.mkdtemp(prefix="git-agent-exec-"))
         self.max_workers = max_workers
         self.run_tests = run_tests
-        self._results: List[ExecutionResult] = []
+        self._results: list[ExecutionResult] = []
 
     # ------------------------------------------------------------------
     # Single task execution
@@ -101,9 +100,9 @@ class TaskExecutor:
         repo_full: str,
         description: str,
         context: str = "",
-        branch: Optional[str] = None,
+        branch: str | None = None,
         base: str = "main",
-        files: Optional[List[Dict[str, str]]] = None,
+        files: list[dict[str, str]] | None = None,
     ) -> ExecutionResult:
         """Execute a single task end-to-end.
 
@@ -128,7 +127,7 @@ class TaskExecutor:
         -------
         ExecutionResult
         """
-        start = datetime.now(timezone.utc)
+        start = datetime.now(UTC)
         result = ExecutionResult(task_id=task_id, success=False)
 
         if "/" not in repo_full:
@@ -183,7 +182,7 @@ class TaskExecutor:
             result.error = f"{type(exc).__name__}: {exc}"
             logger.error("Task %s failed: %s", task_id, traceback.format_exc())
 
-        end = datetime.now(timezone.utc)
+        end = datetime.now(UTC)
         result.duration_seconds = (end - start).total_seconds()
         return result
 
@@ -193,7 +192,7 @@ class TaskExecutor:
 
     def execute_batch(
         self,
-        tasks: List[Dict[str, Any]],
+        tasks: list[dict[str, Any]],
     ) -> BatchResult:
         """Execute multiple tasks in parallel.
 
@@ -205,7 +204,7 @@ class TaskExecutor:
             - ``branch``: str (optional)
         """
         batch = BatchResult(total=len(tasks))
-        start = datetime.now(timezone.utc)
+        start = datetime.now(UTC)
 
         workers = min(self.max_workers, len(tasks))
         with ThreadPoolExecutor(max_workers=workers) as executor:
@@ -229,7 +228,7 @@ class TaskExecutor:
                 else:
                     batch.failed += 1
 
-        end = datetime.now(timezone.utc)
+        end = datetime.now(UTC)
         batch.total_duration = (end - start).total_seconds()
         self._results.extend(batch.results)
         return batch
@@ -262,7 +261,7 @@ class TaskExecutor:
 
     def _generate_implementation(
         self, task_id: str, description: str, context: str, repo: str
-    ) -> List[Dict[str, str]]:
+    ) -> list[dict[str, str]]:
         """Use the LLM to generate implementation files."""
         try:
             import json
@@ -286,10 +285,7 @@ class TaskExecutor:
 
             # Extract JSON from response
             json_match = _re.search(r"```(?:json)?\s*\n(.*?)\n```", response, _re.DOTALL)
-            if json_match:
-                data = json.loads(json_match.group(1))
-            else:
-                data = json.loads(response)
+            data = json.loads(json_match.group(1)) if json_match else json.loads(response)
 
             return data.get("files", [])
 
@@ -298,8 +294,8 @@ class TaskExecutor:
             return []
 
     def _write_files(
-        self, repo_path: Path, files: List[Dict[str, str]]
-    ) -> List[str]:
+        self, repo_path: Path, files: list[dict[str, str]]
+    ) -> list[str]:
         """Write files to the local repo. Returns list of changed paths."""
         changed = []
         for f in files:
@@ -309,9 +305,9 @@ class TaskExecutor:
             changed.append(f["path"])
         return changed
 
-    def _run_tests(self, repo_path: Path) -> Dict[str, Any]:
+    def _run_tests(self, repo_path: Path) -> dict[str, Any]:
         """Run tests in a repo. Returns results dict."""
-        results: Dict[str, Any] = {"ran": False, "passed": False, "output": ""}
+        results: dict[str, Any] = {"ran": False, "passed": False, "output": ""}
 
         # Detect test runner
         test_commands = []
@@ -380,7 +376,7 @@ class TaskExecutor:
         description: str,
         branch: str,
         base: str,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Create a PR via the GitHub API."""
         title = f"[task-{task_id}] {description[:80]}"
         body = (
@@ -401,7 +397,7 @@ class TaskExecutor:
     @staticmethod
     def _run_git(repo_path: Path, *args: str) -> subprocess.CompletedProcess:
         """Run a git command."""
-        cmd = ["git"] + list(args)
+        cmd = ["git", *list(args)]
         result = subprocess.run(
             cmd,
             cwd=str(repo_path),

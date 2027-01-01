@@ -22,11 +22,10 @@ idempotent (at-least-once ingest → exactly-once WAL).
 
 from __future__ import annotations
 
-import datetime
 import json
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 SCHEMA_PATH = Path(__file__).parent / "schemas" / "event.schema.json"
 
@@ -38,7 +37,7 @@ EVENT_TYPES = (
 )
 
 # per-type required fields beyond the universal (event_id, type, timestamp)
-REQUIRED: Dict[str, tuple] = {
+REQUIRED: dict[str, tuple] = {
     "session_start": ("name", "designation", "version"),
     "worklog": ("action", "target", "summary", "outcome"),
     "task_completion": ("success",),
@@ -68,11 +67,11 @@ def fnv1a(s: str) -> str:
     return f"{h:016x}"
 
 
-def _canonical(obj: Dict[str, Any]) -> str:
+def _canonical(obj: dict[str, Any]) -> str:
     return json.dumps(obj, sort_keys=True, separators=(",", ":"))
 
 
-def _validate(event: Dict[str, Any]) -> None:
+def _validate(event: dict[str, Any]) -> None:
     if not isinstance(event, dict):
         raise QuiltValidationError("event must be a JSON object")
     for field in ("event_id", "type", "timestamp"):
@@ -95,13 +94,12 @@ def _validate(event: Dict[str, Any]) -> None:
         if isinstance(event[field], str) and not event[field].strip():
             raise QuiltValidationError(
                 f"{event['type']} field {field!r} must be non-empty if present as a string")
-    if event["type"] == "worklog":
-        if event["outcome"] not in OUTCOMES:
-            raise QuiltValidationError(
-                f"worklog outcome must be one of {OUTCOMES}, got {event['outcome']!r}")
+    if event["type"] == "worklog" and event["outcome"] not in OUTCOMES:
+        raise QuiltValidationError(
+            f"worklog outcome must be one of {OUTCOMES}, got {event['outcome']!r}")
 
 
-def _map(event: Dict[str, Any]) -> Dict[str, Any]:
+def _map(event: dict[str, Any]) -> dict[str, Any]:
     """One vessel event → one quilt opcode line (minus chain fields)."""
     t = event["type"]
     if t == "session_start":
@@ -141,22 +139,22 @@ def _map(event: Dict[str, Any]) -> Dict[str, Any]:
 class QuiltEmitter:
     """Ingest vessel lifecycle events → append hash-chained quilt WAL lines."""
 
-    def __init__(self, wal_path: Optional[Path] = None):
+    def __init__(self, wal_path: Path | None = None):
         self.wal_path = Path(wal_path) if wal_path else DEFAULT_WAL
         self._seen: set = set()
-        self._state: Dict[str, Any] = self._empty_state()
+        self._state: dict[str, Any] = self._empty_state()
         if self.wal_path.exists():
             for line in self._read_lines():
                 self._seen.add(line["event_id"])
                 self._fold(line, self._state)
 
     @staticmethod
-    def _empty_state() -> Dict[str, Any]:
+    def _empty_state() -> dict[str, Any]:
         return {"identity": None, "tasks_completed": 0, "tasks_failed": 0,
                 "promotions": [], "fences": [], "skills": [], "worklog": 0,
                 "last_tick": None, "archived": False, "lines": 0}
 
-    def _read_lines(self) -> List[Dict[str, Any]]:
+    def _read_lines(self) -> list[dict[str, Any]]:
         if not self.wal_path.exists():
             return []
         out = []
@@ -165,12 +163,12 @@ class QuiltEmitter:
                 out.append(json.loads(raw))
         return out
 
-    def wal(self) -> List[Dict[str, Any]]:
+    def wal(self) -> list[dict[str, Any]]:
         return self._read_lines()
 
-    def append_line(self, op: str, cell: str, args: Dict[str, Any],
+    def append_line(self, op: str, cell: str, args: dict[str, Any],
                     event_id: str, timestamp: str,
-                    extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                    extra: dict[str, Any] | None = None) -> dict[str, Any]:
         """Append a pre-formed opcode line to the WAL (chain-sealed) and fold
         it into the reducer state. Public so companion layers (e.g. the Jev
         gate writing flag lines) share the exact same persistence path."""
@@ -189,8 +187,8 @@ class QuiltEmitter:
         self._fold(line, self._state)
         return line
 
-    def ingest(self, event: Dict[str, Any],
-               extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def ingest(self, event: dict[str, Any],
+               extra: dict[str, Any] | None = None) -> dict[str, Any]:
         """Validate + map + append one event. ``extra`` rides the line
         (e.g. gate receipts) and is covered by the hash seal."""
         _validate(event)
@@ -205,7 +203,7 @@ class QuiltEmitter:
                                 event["event_id"], event["timestamp"], extra=extra)
 
     @staticmethod
-    def _fold(line: Dict[str, Any], st: Dict[str, Any]) -> None:
+    def _fold(line: dict[str, Any], st: dict[str, Any]) -> None:
         st["lines"] += 1
         op, args = line["op"], line.get("args", {})
         if op == "BIND" and line["cell"] == "vessel/identity":
@@ -221,30 +219,29 @@ class QuiltEmitter:
                 st["tasks_completed" if args.get("success") else "tasks_failed"] += 1
             elif k == "promotion":
                 st["promotions"].append((args.get("from_stage"), args.get("to_stage")))
-            elif k == "fence":
-                if args.get("fence_name") not in st["fences"]:
-                    st["fences"].append(args.get("fence_name"))
+            elif k == "fence" and args.get("fence_name") not in st["fences"]:
+                st["fences"].append(args.get("fence_name"))
         elif op == "TICK":
             st["last_tick"] = line.get("timestamp")
         elif op == "FORGET":
             st["archived"] = bool(args.get("archived"))
 
-    def state(self) -> Dict[str, Any]:
+    def state(self) -> dict[str, Any]:
         return self._state
 
-    def replay(self) -> Dict[str, Any]:
+    def replay(self) -> dict[str, Any]:
         st = self._empty_state()
         for line in self._read_lines():
             self._fold(line, st)
         return st
 
-    def verify(self) -> Dict[str, Any]:
+    def verify(self) -> dict[str, Any]:
         """Replay the WAL from disk and diff against expectations.
 
         Checks: (a) per-line hash recomputation, (b) chain linkage, (c) seq
         continuity, (d) replay equivalence with the live reducer state.
         """
-        divergences: List[str] = []
+        divergences: list[str] = []
         lines = self._read_lines()
         for i, line in enumerate(lines):
             want = fnv1a(_canonical({k: v for k, v in line.items() if k != "hash"}))

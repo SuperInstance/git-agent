@@ -14,8 +14,8 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from datetime import UTC, datetime
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -32,11 +32,11 @@ class Bottle:
     timestamp: str = ""
     stage: str = ""
     path: str = ""
-    target: Optional[str] = None  # Specific agent or None for broadcast
+    target: str | None = None  # Specific agent or None for broadcast
 
     def format(self) -> str:
         """Format bottle content as Markdown."""
-        now = self.timestamp or datetime.now(timezone.utc).isoformat()
+        now = self.timestamp or datetime.now(UTC).isoformat()
         parts = [
             f"**From:** {self.sender}",
             f"**Time:** {now}",
@@ -59,7 +59,7 @@ class I2IMessage:
     body: str
     timestamp: str = ""
     priority: str = "normal"  # normal, high, urgent
-    task_refs: List[str] = field(default_factory=list)
+    task_refs: list[str] = field(default_factory=list)
     requires_response: bool = False
 
     I2I_FORMAT = (
@@ -76,7 +76,7 @@ class I2IMessage:
     )
 
     @classmethod
-    def parse(cls, content: str) -> Optional[I2IMessage]:
+    def parse(cls, content: str) -> I2IMessage | None:
         """Parse an I2I message from markdown content.
 
         Expected format (YAML front matter)::
@@ -100,14 +100,14 @@ class I2IMessage:
         front_matter = match.group(1)
         body = match.group(2).strip()
 
-        fields: Dict[str, str] = {}
+        fields: dict[str, str] = {}
         for line in front_matter.strip().splitlines():
             if ":" in line:
                 key, value = line.split(":", 1)
                 fields[key.strip()] = value.strip()
 
         task_refs = []
-        if "task_refs" in fields and fields["task_refs"]:
+        if fields.get("task_refs"):
             task_refs = [t.strip() for t in fields["task_refs"].split(",") if t.strip()]
 
         requires_response = fields.get("requires_response", "false").lower() == "true"
@@ -125,7 +125,7 @@ class I2IMessage:
 
     def format(self) -> str:
         """Format as I2I markdown with front matter."""
-        now = self.timestamp or datetime.now(timezone.utc).isoformat()
+        now = self.timestamp or datetime.now(UTC).isoformat()
         return self.I2I_FORMAT.format(
             sender=self.sender,
             recipient=self.recipient,
@@ -174,10 +174,10 @@ class FleetCommunicator:
     def push_bottle(
         self,
         content: str,
-        title: Optional[str] = None,
+        title: str | None = None,
         stage: str = "",
-        target: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        target: str | None = None,
+    ) -> dict[str, Any]:
         """Push a bottle (broadcast message) to the fleet.
 
         Parameters
@@ -191,11 +191,12 @@ class FleetCommunicator:
         target:
             Specific agent name, or None for broadcast.
         """
-        now = datetime.now(timezone.utc).isoformat()
+        now_dt = datetime.now(UTC)
+        now = now_dt.isoformat()
         bottle = Bottle(
             sender=self.agent_name,
             content=content,
-            title=title or f"bottle-{now.strftime('%Y%m%d-%H%M%S')}",
+            title=title or f"bottle-{now_dt.strftime('%Y%m%d-%H%M%S')}",
             timestamp=now,
             stage=stage,
             target=target,
@@ -220,8 +221,8 @@ class FleetCommunicator:
         }
 
     def read_bottles(
-        self, repo: Optional[str] = None, since: Optional[str] = None
-    ) -> List[Bottle]:
+        self, repo: str | None = None, since: str | None = None
+    ) -> list[Bottle]:
         """Read bottles from the fleet.
 
         Parameters
@@ -235,7 +236,7 @@ class FleetCommunicator:
             repo = "fleet-msgs"
 
         raw_bottles = self.github.get_bottles(self.fleet_org, repo)
-        bottles: List[Bottle] = []
+        bottles: list[Bottle] = []
 
         for raw in raw_bottles:
             content = raw.get("content", "")
@@ -292,9 +293,9 @@ class FleetCommunicator:
         subject: str,
         body: str,
         priority: str = "normal",
-        task_refs: Optional[List[str]] = None,
+        task_refs: list[str] | None = None,
         requires_response: bool = False,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Send an I2I message to a specific agent.
 
         Parameters
@@ -317,14 +318,14 @@ class FleetCommunicator:
             recipient=recipient,
             subject=subject,
             body=body,
-            timestamp=datetime.now(timezone.utc).isoformat(),
+            timestamp=datetime.now(UTC).isoformat(),
             priority=priority,
             task_refs=task_refs or [],
             requires_response=requires_response,
         )
 
         formatted = msg.format()
-        filename = f"{msg.sender}-to-{msg.recipient}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}.md"
+        filename = f"{msg.sender}-to-{msg.recipient}-{datetime.now(UTC).strftime('%Y%m%d-%H%M%S')}.md"
         path = f"{I2I_DIR}/{filename}"
         message = f"I2I: {msg.subject}"
 
@@ -342,7 +343,7 @@ class FleetCommunicator:
             "commit": result,
         }
 
-    def read_i2i_messages(self, agent_name: Optional[str] = None) -> List[I2IMessage]:
+    def read_i2i_messages(self, agent_name: str | None = None) -> list[I2IMessage]:
         """Read I2I messages, optionally filtering for a specific agent.
 
         Parameters
@@ -357,7 +358,7 @@ class FleetCommunicator:
         except Exception:
             return []
 
-        messages: List[I2IMessage] = []
+        messages: list[I2IMessage] = []
         for item in contents:
             if item.get("type") != "file" or not item.get("name", "").endswith(".md"):
                 continue
@@ -393,7 +394,7 @@ class FleetCommunicator:
         tasks_failed: int = 0,
         current_task: str = "",
         notes: str = "",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Broadcast the agent's current status to the fleet."""
         content = (
             f"**Stage:** {stage}\n"
@@ -407,6 +408,6 @@ class FleetCommunicator:
 
         return self.push_bottle(
             content=content,
-            title=f"status-{self.agent_name}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}",
+            title=f"status-{self.agent_name}-{datetime.now(UTC).strftime('%Y%m%d-%H%M%S')}",
             stage=stage,
         )

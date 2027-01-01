@@ -15,10 +15,10 @@ The proxy provider:
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, Optional
+from typing import Any
 
-from .openai_compat import OpenAICompatibleProvider
 from .base import ModelInfo
+from .openai_compat import OpenAICompatibleProvider
 
 logger = logging.getLogger(__name__)
 
@@ -55,9 +55,9 @@ class ProxyProvider(OpenAICompatibleProvider):
     def __init__(
         self,
         proxy_url: str,
-        api_key: Optional[str] = None,
+        api_key: str | None = None,
         model: str = "default",
-        proxy_name: Optional[str] = None,
+        proxy_name: str | None = None,
         temperature: float = 0.7,
         max_tokens: int = 4096,
         **kwargs: Any,
